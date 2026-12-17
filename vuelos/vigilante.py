@@ -1,0 +1,197 @@
+"""El corazón del servicio: revisa las rutas, decide qué es nuevo y avisa; y atiende las órdenes.
+
+No sabe nada de navegadores ni de HTTP: recibe un buscador y un canal, así se prueba sin Volaris.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from datetime import date, datetime, timedelta
+from typing import Callable
+
+from . import aeropuertos
+from .avisos import Canal, Mensaje
+from .comandos import AYUDA, interpretar
+from .estado import Busqueda, Estado
+from .modelos import Buscador, SesionCaida, Vuelo
+
+log = logging.getLogger("vuelos.vigilante")
+
+# Tras tantas vueltas seguidas sin poder entrar a Volaris se avisa una vez a quien vigila.
+FALLOS_PARA_AVISAR = 3
+
+
+def _dia(fecha: str, hoy: date) -> str:
+    d = date.fromisoformat(fecha)
+    if d == hoy:
+        return f"hoy {d:%d/%m}"
+    if d == hoy + timedelta(days=1):
+        return f"mañana {d:%d/%m}"
+    return f"{d:%d/%m}"
+
+
+class Vigilante:
+    def __init__(self, estado: Estado, buscador: Buscador, canal: Canal, reloj: Callable[[], datetime]):
+        self.estado = estado
+        self.buscador = buscador
+        self.canal = canal
+        self.reloj = reloj
+        self.fallos_seguidos = 0
+        self.avisado_fallo = False
+        self.pedir_vuelta: Callable[[], None] = lambda: None  # lo conecta el programa principal
+        # Las órdenes llegan por otros hilos (Chasqui, API local) mientras el principal busca: el
+        # cerrojo protege el estado, pero no se toma durante la búsqueda en el navegador.
+        self.cerrojo = threading.RLock()
+
+    # --- Revisar --------------------------------------------------------------------------------
+
+    def vuelta(self) -> None:
+        """Una pasada por todas las rutas vigiladas."""
+        ahora = self.reloj()
+        with self.cerrojo:
+            self.estado.ultima_vuelta = ahora.isoformat(timespec="seconds")
+            rutas = self.estado.rutas()
+            if not rutas:
+                log.info("Sin rutas que vigilar.")
+                self.estado.guardar()
+                return
+        hubo_fallo = False
+        for origen, destino in rutas:
+            try:
+                por_fecha = self.buscador.buscar(origen, destino)
+            except SesionCaida as e:
+                hubo_fallo = True
+                self.estado.sesion_ok = False
+                self.estado.ultimo_error = str(e)
+                log.warning("Sin sesión en Volaris: %s", e)
+                break  # sin sesión, las demás rutas fallarían igual
+            except Exception as e:  # noqa: BLE001 — una ruta con problemas no detiene a las demás
+                hubo_fallo = True
+                self.estado.ultimo_error = f"{origen}-{destino}: {e}"
+                log.exception("Falló la búsqueda %s-%s", origen, destino)
+                continue
+            with self.cerrojo:
+                self.estado.sesion_ok = True
+                self._procesar(origen, destino, por_fecha, ahora)
+        with self.cerrojo:
+            self._seguir_fallos(hubo_fallo)
+            self._olvidar_viejos(ahora.date())
+            self.estado.guardar()
+
+    def _procesar(self, origen: str, destino: str, por_fecha: dict[str, list[Vuelo]], ahora: datetime) -> None:
+        resumen = ", ".join(f"{_dia(f, ahora.date())}: {len(v)}" for f, v in sorted(por_fecha.items())) or "sin datos"
+        log.info("%s-%s → %s", origen, destino, resumen)
+        for b in self.estado.busquedas:
+            if (b.origen, b.destino) != (origen, destino):
+                continue
+            b.ultima_revision = ahora.isoformat(timespec="seconds")
+            b.ultimo_resultado = resumen
+            nuevos: list[Vuelo] = []
+            for fecha, vuelos in por_fecha.items():
+                ya = set(b.avisados.get(fecha, []))
+                for v in vuelos:
+                    if v.clave not in ya:
+                        nuevos.append(v)
+            if nuevos:
+                self._avisar_disponibles(b, nuevos, ahora.date())
+
+    def _avisar_disponibles(self, b: Busqueda, nuevos: list[Vuelo], hoy: date) -> None:
+        lineas = [f"¡Hay lugar en el Pase Anual! {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}"]
+        for fecha in sorted({v.fecha for v in nuevos}):
+            lineas.append(f"\n{_dia(fecha, hoy).capitalize()}:")
+            lineas += [f"• {v.linea()}" for v in sorted(nuevos, key=lambda x: x.sale) if v.fecha == fecha]
+        lineas.append("\nReserva en paseanual.volaris.com. Sigo vigilando; «quitar %d» para parar." % b.id)
+        try:
+            self.canal.enviar(b.para, "\n".join(lineas))
+        except Exception:  # noqa: BLE001 — si no salió, se intenta en la siguiente vuelta
+            log.exception("No pude avisar a %s", b.para)
+            return
+        for v in nuevos:
+            b.avisados.setdefault(v.fecha, []).append(v.clave)
+
+    def _seguir_fallos(self, hubo_fallo: bool) -> None:
+        if not hubo_fallo:
+            if self.avisado_fallo:
+                self._a_todos("Ya pude volver a entrar a Volaris. Sigo vigilando.")
+            self.fallos_seguidos = 0
+            self.avisado_fallo = False
+            return
+        self.fallos_seguidos += 1
+        if self.fallos_seguidos >= FALLOS_PARA_AVISAR and not self.avisado_fallo:
+            self.avisado_fallo = True
+            self._a_todos(
+                f"Llevo {self.fallos_seguidos} intentos sin poder revisar Volaris: {self.estado.ultimo_error}. "
+                "Sigo intentando; te aviso cuando se arregle."
+            )
+
+    def _a_todos(self, texto: str) -> None:
+        for para in {b.para for b in self.estado.busquedas}:
+            try:
+                self.canal.enviar(para, texto)
+            except Exception:  # noqa: BLE001
+                log.exception("No pude avisar a %s", para)
+
+    def _olvidar_viejos(self, hoy: date) -> None:
+        # Lo avisado de días pasados ya no sirve; así el archivo no crece sin fin.
+        for b in self.estado.busquedas:
+            b.avisados = {f: c for f, c in b.avisados.items() if date.fromisoformat(f) >= hoy}
+
+    # --- Órdenes ---------------------------------------------------------------------------------
+
+    def atender(self, m: Mensaje) -> str | None:
+        """La respuesta a lo que escribió la persona (None si no hay que contestar)."""
+        with self.cerrojo:
+            return self._atender(m)
+
+    def _atender(self, m: Mensaje) -> str | None:
+        if m.tipo == "alta":
+            return "¡Hola! " + AYUDA
+        if m.tipo not in ("text", "respuesta"):
+            return "Por ahora solo entiendo texto. " + AYUDA.split("\n", 1)[1]
+        c = interpretar(m.texto)
+        para = m.de
+        if c.error:
+            return c.error
+        if c.tipo == "ayuda":
+            return AYUDA
+        if c.tipo == "agregar":
+            b, nueva = self.estado.agregar(c.origen, c.destino, para, self.reloj())
+            ruta = f"{aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}"
+            if not nueva:
+                return f"Ya estoy vigilando {ruta} (#{b.id}). Último resultado: {b.ultimo_resultado or 'aún sin revisar'}."
+            self.pedir_vuelta()
+            return f"Listo, vigilo {ruta} (#{b.id}). Reviso ahora mismo y luego cada media hora; te escribo en cuanto aparezca un lugar."
+        if c.tipo == "listar":
+            return self._lista(para)
+        if c.tipo == "quitar":
+            quitadas = self.estado.quitar(para, c.numero, c.origen, c.destino)
+            if not quitadas:
+                return "No encontré esa búsqueda. " + self._lista(para)
+            rutas = ", ".join(f"#{b.id} {b.origen}→{b.destino}" for b in quitadas)
+            return f"Dejo de vigilar {rutas}."
+        if c.tipo == "ahora":
+            if not self.estado.de(para):
+                return "No tienes rutas vigiladas. Escríbeme una, por ejemplo «SJD GDL»."
+            self.pedir_vuelta()
+            return "Reviso ahora mismo."
+        if c.tipo == "estado":
+            return self._estado()
+        return "No te entendí. " + AYUDA
+
+    def _lista(self, para: str) -> str:
+        mias = self.estado.de(para)
+        if not mias:
+            return "No vigilo ninguna ruta para ti. Escríbeme una, por ejemplo «SJD GDL»."
+        lineas = ["Vigilo:"]
+        for b in mias:
+            ultimo = f" — {b.ultimo_resultado}" if b.ultimo_resultado else " — aún sin revisar"
+            lineas.append(f"#{b.id} {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}{ultimo}")
+        return "\n".join(lineas)
+
+    def _estado(self) -> str:
+        e = self.estado
+        sesion = {True: "bien", False: "con problemas", None: "sin probar todavía"}[e.sesion_ok]
+        t = f"Última revisión: {e.ultima_vuelta or 'ninguna'}. Sesión de Volaris: {sesion}. Rutas vigiladas: {len(e.rutas())}."
+        if e.sesion_ok is False and e.ultimo_error:
+            t += f"\nÚltimo error: {e.ultimo_error}"
+        return t

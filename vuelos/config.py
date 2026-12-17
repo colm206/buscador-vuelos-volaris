@@ -1,0 +1,79 @@
+"""Configuración por variables de entorno (en Docker, el archivo .env)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+def _secreto(nombre: str) -> str:
+    """Lee NOMBRE o, si existe, el archivo de NOMBRE_ARCHIVO (secretos de Docker)."""
+    archivo = os.environ.get(f"{nombre}_ARCHIVO")
+    if archivo and Path(archivo).exists():
+        return Path(archivo).read_text(encoding="utf-8").strip()
+    return os.environ.get(nombre, "").strip()
+
+
+def _num(nombre: str, defecto: float) -> float:
+    v = os.environ.get(nombre, "").strip()
+    return float(v) if v else defecto
+
+
+@dataclass
+class Config:
+    volaris_url: str
+    volaris_usuario: str
+    volaris_contrasena: str
+    intervalo_min: float
+    variacion: float
+    datos: Path
+    zona: str
+    navegador_visible: bool
+    chrome_ruta: str  # opcional: usar un Chrome instalado en vez del Chromium de Playwright
+    # Chasqui: la API de usuarios de servicio de Chasqui Casa (puerto 47802).
+    chasqui_api: str
+    chasqui_clave: str
+    # Aviso provisional por Home Assistant: evento chasqui_mandar, que Chasqui Casa reparte.
+    ha_url: str
+    ha_token: str
+    avisar_a: str
+    # API local para pedir búsquedas sin Chasqui (curl, rest_command de Home Assistant).
+    api_puerto: int
+    api_clave: str
+    vigilar_al_iniciar: str
+
+    @classmethod
+    def desde_entorno(cls) -> "Config":
+        return cls(
+            volaris_url=os.environ.get("VOLARIS_URL", "https://paseanual.volaris.com/").strip(),
+            volaris_usuario=_secreto("VOLARIS_USUARIO"),
+            volaris_contrasena=_secreto("VOLARIS_CONTRASENA"),
+            intervalo_min=_num("INTERVALO_MIN", 30),
+            variacion=_num("VARIACION", 0.15),
+            datos=Path(os.environ.get("DATOS", "/data")),
+            zona=os.environ.get("TZ", "America/Mazatlan"),
+            navegador_visible=os.environ.get("NAVEGADOR_VISIBLE", "0") == "1",
+            chrome_ruta=os.environ.get("CHROME_RUTA", "").strip(),
+            chasqui_api=os.environ.get("CHASQUI_API", "").rstrip("/"),
+            chasqui_clave=_secreto("CHASQUI_CLAVE"),
+            ha_url=os.environ.get("HA_URL", "").rstrip("/"),
+            ha_token=_secreto("HA_TOKEN"),
+            avisar_a=os.environ.get("AVISAR_A", "").strip(),
+            api_puerto=int(_num("API_PUERTO", 8088)),
+            api_clave=_secreto("API_CLAVE"),
+            vigilar_al_iniciar=os.environ.get("VIGILAR", "").strip(),
+        )
+
+    def problemas(self) -> list[str]:
+        p = []
+        if not self.volaris_usuario or not self.volaris_contrasena:
+            p.append("Faltan VOLARIS_USUARIO y VOLARIS_CONTRASENA.")
+        if not self.chasqui_api and not self.ha_url:
+            p.append("No hay por dónde avisar: pon CHASQUI_API y CHASQUI_CLAVE, o HA_URL, HA_TOKEN y AVISAR_A.")
+        if self.chasqui_api and not self.chasqui_clave:
+            p.append("Falta CHASQUI_CLAVE (la clave del servicio que enseña el panel de Chasqui).")
+        if self.ha_url and (not self.ha_token or not self.avisar_a):
+            p.append("Para avisar por Home Assistant faltan HA_TOKEN y AVISAR_A.")
+        if self.intervalo_min < 10:
+            p.append("INTERVALO_MIN menor a 10 minutos: Volaris podría bloquear la cuenta.")
+        return p

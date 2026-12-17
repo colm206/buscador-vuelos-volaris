@@ -1,0 +1,152 @@
+from datetime import datetime
+
+import pytest
+
+from vuelos.avisos import Canal, Mensaje
+from vuelos.comandos import interpretar
+from vuelos.estado import Estado
+from vuelos.modelos import SesionCaida, Vuelo
+from vuelos.vigilante import FALLOS_PARA_AVISAR, Vigilante
+
+HOY = "2026-12-17"
+MANANA = "2026-12-18"
+
+
+class CanalFalso(Canal):
+    def __init__(self):
+        self.enviados: list[tuple[str, str]] = []
+
+    def enviar(self, para, texto, botones=None):
+        self.enviados.append((para, texto))
+
+
+class BuscadorFalso:
+    def __init__(self):
+        self.respuestas: dict[tuple[str, str], object] = {}
+        self.llamadas: list[tuple[str, str]] = []
+
+    def buscar(self, origen, destino):
+        self.llamadas.append((origen, destino))
+        r = self.respuestas.get((origen, destino), {HOY: [], MANANA: []})
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    def cerrar(self):
+        pass
+
+
+@pytest.fixture
+def armado(tmp_path):
+    estado = Estado(tmp_path / "estado.json")
+    buscador = BuscadorFalso()
+    canal = CanalFalso()
+    v = Vigilante(estado, buscador, canal, reloj=lambda: datetime(2026, 12, 17, 8, 0))
+    return v, estado, buscador, canal
+
+
+def msg(texto, de="ABC123"):
+    return Mensaje(1, de, "César", "text", texto)
+
+
+@pytest.mark.parametrize(
+    "texto,origen,destino",
+    [
+        ("SJD GDL", "SJD", "GDL"),
+        ("sjd-gdl", "SJD", "GDL"),
+        ("de Los Cabos a Guadalajara", "SJD", "GDL"),
+        ("buscar Cancún a Monterrey", "CUN", "MTY"),
+        ("Tijuana > CDMX", "TIJ", "MEX"),
+    ],
+)
+def test_entiende_rutas(texto, origen, destino):
+    c = interpretar(texto)
+    assert (c.tipo, c.origen, c.destino, c.error) == ("agregar", origen, destino, None)
+
+
+def test_ruta_desconocida_explica():
+    c = interpretar("de Narnia a GDL")
+    assert c.error and "narnia" in c.error.lower()
+
+
+def test_otras_ordenes():
+    assert interpretar("lista").tipo == "listar"
+    assert interpretar("Quitar 3").numero == 3
+    assert interpretar("quitar todo").numero == 0
+    assert interpretar("ahora").tipo == "ahora"
+    assert interpretar("¿estado?").tipo == "estado"
+    assert interpretar("hola").tipo == "ayuda"
+
+
+def test_agregar_y_avisar_una_sola_vez(armado):
+    v, estado, buscador, canal = armado
+    llamadas = []
+    v.pedir_vuelta = lambda: llamadas.append(1)
+    r = v.atender(msg("SJD GDL"))
+    assert "#1" in r and llamadas == [1]
+
+    v.vuelta()
+    assert canal.enviados == []  # no hay vuelos: no se molesta
+
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [], MANANA: [Vuelo(MANANA, "07:30", "09:40", "Y4 123")]}
+    v.vuelta()
+    assert len(canal.enviados) == 1
+    para, texto = canal.enviados[0]
+    assert para == "ABC123" and "07:30" in texto and "Mañana" in texto
+
+    v.vuelta()  # el mismo vuelo sigue ahí: no se repite el aviso
+    assert len(canal.enviados) == 1
+
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [], MANANA: [Vuelo(MANANA, "07:30", "09:40", "Y4 123"), Vuelo(MANANA, "18:00")]}
+    v.vuelta()  # uno nuevo: se avisa solo de ese
+    assert len(canal.enviados) == 2 and "18:00" in canal.enviados[1][1] and "07:30" not in canal.enviados[1][1]
+
+
+def test_una_ruta_se_busca_una_vez_aunque_la_pidan_dos(armado):
+    v, estado, buscador, canal = armado
+    v.atender(msg("SJD GDL", de="A"))
+    v.atender(msg("SJD GDL", de="B"))
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [Vuelo(HOY, "20:00")], MANANA: []}
+    v.vuelta()
+    assert buscador.llamadas == [("SJD", "GDL")]
+    assert sorted(p for p, _ in canal.enviados) == ["A", "B"]
+
+
+def test_quitar_y_lista_por_persona(armado):
+    v, estado, *_ = armado
+    v.atender(msg("SJD GDL", de="A"))
+    v.atender(msg("GDL SJD", de="B"))
+    assert "GDL" in v.atender(msg("lista", de="A")) and "#2" not in v.atender(msg("lista", de="A"))
+    assert "No encontré" in v.atender(msg("quitar 2", de="A"))  # no es suya
+    assert "Dejo de vigilar" in v.atender(msg("quitar 1", de="A"))
+    assert [b.id for b in estado.busquedas] == [2]
+
+
+def test_sobrevive_reinicio(armado, tmp_path):
+    v, estado, buscador, canal = armado
+    v.atender(msg("SJD GDL"))
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [Vuelo(HOY, "20:00")], MANANA: []}
+    v.vuelta()
+    otro = Vigilante(Estado(tmp_path / "estado.json"), buscador, canal, reloj=v.reloj)
+    otro.vuelta()
+    assert len(canal.enviados) == 1  # lo avisado se recuerda
+
+
+def test_avisa_fallos_de_sesion_una_vez_y_la_recuperacion(armado):
+    v, estado, buscador, canal = armado
+    v.atender(msg("SJD GDL"))
+    buscador.respuestas[("SJD", "GDL")] = SesionCaida("contraseña rechazada")
+    for _ in range(FALLOS_PARA_AVISAR + 2):
+        v.vuelta()
+    assert len(canal.enviados) == 1 and "contraseña rechazada" in canal.enviados[0][1]
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [], MANANA: []}
+    v.vuelta()
+    assert len(canal.enviados) == 2 and "volver a entrar" in canal.enviados[1][1]
+
+
+def test_olvida_dias_pasados(armado):
+    v, estado, buscador, canal = armado
+    v.atender(msg("SJD GDL"))
+    estado.busquedas[0].avisados = {"2026-12-10": ["x"], HOY: ["y"]}
+    v.vuelta()
+    assert list(estado.busquedas[0].avisados) == [HOY]

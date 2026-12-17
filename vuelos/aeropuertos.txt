@@ -1,0 +1,71 @@
+# IATA|Ciudad|Aeropuerto|latitud|longitud|zona horaria|país
+GDL|Guadalajara|Miguel Hidalgo y Costilla|20.5218|-103.3111|America/Mexico_City|MX
+SJD|Los Cabos|San José del Cabo|23.1518|-109.7211|America/Mazatlan|MX
+MEX|Ciudad de México|Benito Juárez|19.4361|-99.0719|America/Mexico_City|MX
+NLU|Ciudad de México|Felipe Ángeles|19.7456|-99.0158|America/Mexico_City|MX
+TLC|Toluca|Adolfo López Mateos|19.3371|-99.5660|America/Mexico_City|MX
+CUN|Cancún|Cancún|21.0365|-86.8771|America/Cancun|MX
+MTY|Monterrey|Mariano Escobedo|25.7785|-100.1069|America/Monterrey|MX
+TIJ|Tijuana|Abelardo L. Rodríguez|32.5411|-116.9700|America/Tijuana|MX
+LAP|La Paz|Manuel Márquez de León|24.0727|-110.3624|America/Mazatlan|MX
+CUL|Culiacán|Federal de Culiacán|24.7645|-107.4747|America/Mazatlan|MX
+MZT|Mazatlán|Rafael Buelna|23.1614|-106.2661|America/Mazatlan|MX
+PVR|Puerto Vallarta|Gustavo Díaz Ordaz|20.6801|-105.2544|America/Mexico_City|MX
+HMO|Hermosillo|General Ignacio Pesqueira|29.0959|-111.0479|America/Hermosillo|MX
+CUU|Chihuahua|General Roberto Fierro|28.7029|-105.9647|America/Chihuahua|MX
+BJX|León/Bajío|Del Bajío|20.9935|-101.4808|America/Mexico_City|MX
+QRO|Querétaro|Intercontinental de Querétaro|20.6173|-100.1856|America/Mexico_City|MX
+PBC|Puebla|Hermanos Serdán|19.1581|-98.3714|America/Mexico_City|MX
+MID|Mérida|Manuel Crescencio Rejón|20.9370|-89.6577|America/Merida|MX
+VER|Veracruz|General Heriberto Jara|19.1459|-96.1873|America/Mexico_City|MX
+OAX|Oaxaca|Xoxocotlán|16.9999|-96.7266|America/Mexico_City|MX
+TGZ|Tuxtla Gutiérrez|Ángel Albino Corzo|16.5636|-93.0261|America/Mexico_City|MX
+ACA|Acapulco|General Juan N. Álvarez|16.7571|-99.7540|America/Mexico_City|MX
+ZIH|Ixtapa-Zihuatanejo|Ixtapa-Zihuatanejo|17.6016|-101.4606|America/Mexico_City|MX
+SLP|San Luis Potosí|Ponciano Arriaga|22.2543|-100.9308|America/Mexico_City|MX
+AGU|Aguascalientes|Jesús Terán|21.7056|-102.3176|America/Mexico_City|MX
+TRC|Torreón|Francisco Sarabia|25.5683|-103.4106|America/Mexico_City|MX
+DGO|Durango|Guadalupe Victoria|24.1242|-104.5280|America/Mexico_City|MX
+ZCL|Zacatecas|General Leobardo C. Ruiz|22.8971|-102.6869|America/Mexico_City|MX
+TAM|Tampico|General Francisco Javier Mina|22.2896|-97.8650|America/Mexico_City|MX
+VSA|Villahermosa|Carlos Rovirosa|17.9970|-92.8174|America/Mexico_City|MX
+CZM|Cozumel|Cozumel|20.5224|-86.9256|America/Cancun|MX
+LTO|Loreto|Loreto|25.9892|-111.3481|America/Mazatlan|MX
+GYM|Guaymas|General José M. Yáñez|27.9690|-110.9250|America/Hermosillo|MX
+LAX|Los Ángeles|Internacional de Los Ángeles|33.9425|-118.4081|America/Los_Angeles|US
+SFO|San Francisco|Internacional de San Francisco|37.6188|-122.3754|America/Los_Angeles|US
+SAN|San Diego|Internacional de San Diego|32.7336|-117.1897|America/Los_Angeles|US
+PHX|Phoenix|Sky Harbor|33.4343|-112.0116|America/Phoenix|US
+LAS|Las Vegas|Harry Reid|36.0840|-115.1537|America/Los_Angeles|US
+DEN|Denver|Internacional de Denver|39.8561|-104.6737|America/Denver|US
+DFW|Dallas|Dallas-Fort Worth|32.8998|-97.0403|America/Chicago|US
+IAH|Houston|George Bush|29.9844|-95.3414|America/Chicago|US
+ORD|Chicago|O'Hare|41.9742|-87.9073|America/Chicago|US
+ATL|Atlanta|Hartsfield-Jackson|33.6407|-84.4277|America/New_York|US
+MIA|Miami|Internacional de Miami|25.7959|-80.2870|America/New_York|US
+JFK|Nueva York|John F. Kennedy|40.6413|-73.7781|America/New_York|US
+EWR|Nueva York|Newark Liberty|40.6895|-74.1745|America/New_York|US
+SEA|Seattle|Seattle-Tacoma|47.4502|-122.3088|America/Los_Angeles|US
+YVR|Vancouver|Internacional de Vancouver|49.1967|-123.1815|America/Vancouver|CA
+YYZ|Toronto|Pearson|43.6777|-79.6248|America/Toronto|CA
+PTY|Ciudad de Panamá|Tocumen|9.0714|-79.3835|America/Panama|PA
+SJO|San José|Juan Santamaría|9.9939|-84.2088|America/Costa_Rica|CR
+GUA|Ciudad de Guatemala|La Aurora|14.5833|-90.5275|America/Guatemala|GT
+BOG|Bogotá|El Dorado|4.7016|-74.1469|America/Bogota|CO
+LIM|Lima|Jorge Chávez|-12.0219|-77.1143|America/Lima|PE
+SCL|Santiago|Arturo Merino Benítez|-33.3930|-70.7858|America/Santiago|CL
+EZE|Buenos Aires|Ezeiza|-34.8222|-58.5358|America/Argentina/Buenos_Aires|AR
+GRU|São Paulo|Guarulhos|-23.4356|-46.4731|America/Sao_Paulo|BR
+HAV|La Habana|José Martí|22.9892|-82.4091|America/Havana|CU
+MAD|Madrid|Barajas|40.4983|-3.5676|Europe/Madrid|ES
+BCN|Barcelona|El Prat|41.2974|2.0833|Europe/Madrid|ES
+CDG|París|Charles de Gaulle|49.0097|2.5479|Europe/Paris|FR
+LHR|Londres|Heathrow|51.4700|-0.4543|Europe/London|GB
+AMS|Ámsterdam|Schiphol|52.3105|4.7683|Europe/Amsterdam|NL
+FRA|Fráncfort|Fráncfort del Meno|50.0379|8.5622|Europe/Berlin|DE
+FCO|Roma|Fiumicino|41.8003|12.2389|Europe/Rome|IT
+IST|Estambul|Estambul|41.2753|28.7519|Europe/Istanbul|TR
+DXB|Dubái|Internacional de Dubái|25.2532|55.3657|Asia/Dubai|AE
+HND|Tokio|Haneda|35.5494|139.7798|Asia/Tokyo|JP
+ICN|Seúl|Incheon|37.4602|126.4407|Asia/Seoul|KR
+SYD|Sídney|Kingsford Smith|-33.9399|151.1753|Australia/Sydney|AU

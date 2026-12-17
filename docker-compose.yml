@@ -1,0 +1,14 @@
+# En el NAS: copia .env.ejemplo a .env, llénalo y `docker compose up -d --build`.
+services:
+  buscador-vuelos:
+    build: .
+    container_name: buscador-vuelos
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./datos:/data
+    # Chromium necesita memoria compartida; el valor por defecto de Docker (64 MB) se queda corto.
+    shm_size: 512m
+    ports:
+      # API local para pedir búsquedas (Home Assistant, curl). Solo en la red de casa: no se abre en el router.
+      - "8088:8088"
