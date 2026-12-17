@@ -1,12 +1,17 @@
 """Pruebas del manejo de la página contra una imitación local del Pase Anual.
 
-La imitación copia lo visto en la página real (formulario de inicio de sesión dentro de «Busca tu
-vuelo aquí»); la parte de búsqueda es una suposición hasta verla con sesión abierta.
-Necesitan un Chrome o Chromium: CHROME_RUTA o el de Playwright. Sin él, se saltan.
+La imitación copia lo visto en la página real con sesión (2026-12-17): formulario de inicio de
+sesión dentro de «Busca tu vuelo aquí», selector Nacional/Internacional, autocompletar con
+`li[role=option]`, carrusel de fechas con clases Caravelo y respuestas de `/json/availability/`
+(200 con `flightsOutbound`, o 400 `error.availability` cuando no hay vuelos).
+
+Necesitan un Chrome o Chromium: CHROME_RUTA, google-chrome o el de Playwright. Sin él, se saltan.
 """
+import json
 import os
 import shutil
 import threading
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -14,17 +19,21 @@ from urllib.parse import parse_qs
 import pytest
 
 from vuelos.config import Config
-from vuelos.modelos import SesionCaida
-from vuelos.volaris import Volaris, leer_dia
+from vuelos.modelos import RutaInexistente, SesionCaida
+from vuelos.volaris import Volaris, fecha_de_carrusel, leer_disponibilidad
 
 CHROME = os.environ.get("CHROME_RUTA") or shutil.which("google-chrome") or ""
+HOY = date.today()
+MANANA = HOY + timedelta(days=1)
+MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+DIA = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
-LOGIN = """<!doctype html><html><body><main>
+PORTADA = """<!doctype html><html><body><main>
 <button id="abre">Busca tu vuelo aquí</button>
-<article id="caja" style="display:none"><h2>¿Ya tienes tu Pase Anual?</h2>
-<form method="post" action="/entrar">
- <label>Correo electrónico<input type="email" name="u" placeholder="Correo electrónico"></label>
- <label>Contraseña<input type="password" name="p" placeholder="Contraseña"></label>
+<article id="caja" style="display:{vis}"><h2>¿Ya tienes tu Pase Anual?</h2>
+<form method="post" action="/y4/subscriptions/vplus/login">
+ <input type="email" name="u" placeholder="Correo electrónico">
+ <input type="password" name="p" placeholder="Contraseña">
  <button type="button">ver</button>
  <button type="submit">Busca tu vuelo aquí</button>
  {error}
@@ -33,58 +42,117 @@ LOGIN = """<!doctype html><html><body><main>
 </main></body></html>"""
 
 BUSQUEDA = """<!doctype html><html><body><main>
-<input placeholder="Origen" id="o"><input placeholder="Destino" id="d">
-<ul id="lista"></ul>
-<button id="b">Buscar</button>
-<div id="res"></div>
+<form onsubmit="return false">
+<label class="CvoToggleButton-label is-selected"><p>Nacional</p><input type="radio" name="t" value="DOM"></label>
+<label class="CvoToggleButton-label"><p>Internacional</p><input type="radio" name="t" value="INT"></label>
+<div><input name="CvoSearchLastMinute-origin" role="combobox"><ul id="l1" role="listbox"></ul></div>
+<div><input name="CvoSearchLastMinute-destination" role="combobox"><ul id="l2" role="listbox"></ul></div>
+<button type="submit" class="CvoSearchLastMinute-submit button">Buscar vuelos</button>
+</form>
+<div id="carrusel"></div><div id="res"></div>
 <script>
-const est={SJD:'Los Cabos (SJD)',GDL:'Guadalajara (GDL)',MEX:'Ciudad de México (MEX)'};
-let campo=null;
-for (const id of ['o','d']) document.getElementById(id).oninput=e=>{campo=e.target;
-  const q=e.target.value.toUpperCase(); const ul=document.getElementById('lista'); ul.innerHTML='';
-  for (const k in est) if (k.startsWith(q)) {const li=document.createElement('li'); li.setAttribute('role','option');
-    li.textContent=est[k]; li.onclick=()=>{campo.value=k; ul.innerHTML='';}; ul.appendChild(li);} };
-document.getElementById('b').onclick=()=>{
-  const o=document.getElementById('o').value, d=document.getElementById('d').value;
-  document.getElementById('res').innerHTML = (o==='SJD'&&d==='GDL')
-   ? '<div>Y4 123 · 07:30 → 09:40</div><div>Y4 456 · 18:05 → 20:15</div>'
-   : '<p>No hay vuelos disponibles para esta ruta.</p>'; };
+const EST={DOM:{SJD:'Los Cabos (SJD)',GDL:'Guadalajara (GDL)',MEX:'Cd. México (AICM) (MEX)',MXL:'Mexicali (MXL)'},INT:{SJD:'Los Cabos (SJD)',LAX:'Los Ángeles (LAX)'}};
+const FECHAS=__FECHAS__;
+let modo='DOM';
+document.querySelectorAll('label.CvoToggleButton-label').forEach(l=>l.onclick=()=>{
+  document.querySelectorAll('label.CvoToggleButton-label').forEach(x=>x.classList.remove('is-selected'));
+  l.classList.add('is-selected'); modo=l.querySelector('input').value;});
+for (const [n,lid] of [['origin','l1'],['destination','l2']]) {
+  const inp=document.querySelector(`input[name="CvoSearchLastMinute-${n}"]`); const ul=document.getElementById(lid);
+  inp.oninput=()=>{ul.innerHTML=''; const q=inp.value.toUpperCase();
+    for (const k in EST[modo]) if (EST[modo][k].toUpperCase().includes(q)) {
+      const li=document.createElement('li'); li.setAttribute('role','option'); li.textContent=' '+EST[modo][k]+' ';
+      li.onclick=()=>{inp.value=EST[modo][k]; inp.dataset.k=k; ul.innerHTML='';}; ul.appendChild(li);}};
+}
+async function pedir(f){
+  const o=document.querySelector('input[name="CvoSearchLastMinute-origin"]').dataset.k;
+  const d=document.querySelector('input[name="CvoSearchLastMinute-destination"]').dataset.k;
+  const r=await fetch('/y4/subscriptions/vplus/json/availability/abc',{method:'POST',body:JSON.stringify({o,d,f})});
+  document.getElementById('res').textContent = r.status==200 ? 'vuelos' : 'Lo sentimos, no se han encontrado vuelos';
+}
+document.querySelector('.CvoSearchLastMinute-submit').onclick=()=>{
+  const c=document.getElementById('carrusel'); c.innerHTML='';
+  for (const f of FECHAS) { const div=document.createElement('div');
+    div.className='CvoCarouselSlider-slide is-7 '+(f.activa?'':'CvoFlightDateSelector-disabled ')+(f.elegida?'CvoFlightDateSelector-selectedDate is-selected':'');
+    div.innerHTML='<div><p>'+f.texto+'</p></div>';
+    if (f.activa) div.onclick=()=>{document.querySelectorAll('.CvoFlightDateSelector-selectedDate').forEach(x=>x.classList.remove('CvoFlightDateSelector-selectedDate')); div.classList.add('CvoFlightDateSelector-selectedDate'); pedir(f.iso);};
+    c.appendChild(div);}
+  pedir(FECHAS.find(f=>f.elegida).iso);
+};
 </script></main></body></html>"""
 
 
+def _texto(d: date) -> str:
+    return f"{DIA[d.weekday()]} <br> {MES[d.month - 1]} {d.day:02d}, {d.year}"
+
+
+def _fechas() -> str:
+    fs = []
+    for i in range(-3, 5):
+        d = HOY + timedelta(days=i)
+        fs.append({"texto": _texto(d), "iso": d.isoformat(), "activa": i in (0, 1), "elegida": i == 1})
+    return json.dumps(fs, ensure_ascii=False)
+
+
+def _vuelo(dia: date, sale: str, llega: str, n: str, s12: str, l12: str) -> dict:
+    return {"departure": s12, "arrival": l12, "departureDateIso": dia.isoformat(),
+            "departureDateTimeIso": f"{dia} {sale}:00", "arrivalDateTimeIso": f"{dia} {llega}:00",
+            "flightCode": n, "currency": "MXN", "totalPrice": "655.00", "stops": "Sin escalas"}
+
+
 class Sitio:
+    """Imitación del Pase Anual. SJD→GDL: hoy nada, mañana dos vuelos."""
+
     def __init__(self):
-        self.sesion = False
-        self.intentos = 0
+        self.logins = 0
+        self.consultas = []
         sitio = self
 
         class H(BaseHTTPRequestHandler):
             def log_message(self, *a):
                 pass
 
-            def _html(self, html):
-                b = html.encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
+            def _enviar(self, codigo, cuerpo, tipo="text/html; charset=utf-8", extra=None):
+                b = cuerpo.encode()
+                self.send_response(codigo)
+                self.send_header("Content-Type", tipo)
                 self.send_header("Content-Length", str(len(b)))
+                for k, v in (extra or {}).items():
+                    self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(b)
 
+            def _sesion(self):
+                return "sesion=1" in (self.headers.get("Cookie") or "")
+
             def do_GET(self):  # noqa: N802
-                self._html(BUSQUEDA if sitio.sesion else LOGIN.format(error=""))
+                if self.path.startswith("/y4/subscriptions/vplus/availability"):
+                    if not self._sesion():
+                        return self._enviar(302, "", extra={"Location": "/y4/subscriptions/vplus"})
+                    return self._enviar(200, BUSQUEDA.replace("__FECHAS__", _fechas()))
+                self._enviar(200, PORTADA.format(vis="none", error=""))
 
             def do_POST(self):  # noqa: N802
-                datos = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
-                sitio.intentos += 1
-                if datos.get("u") == ["yo@ejemplo.com"] and datos.get("p") == ["secreta"]:
-                    sitio.sesion = True
-                    self._html(BUSQUEDA)
-                else:
-                    self._html(LOGIN.format(error='<p role="alert">Usuario o contraseña incorrectos</p>').replace('display:none', ''))
+                cuerpo = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+                if self.path.endswith("/login"):
+                    sitio.logins += 1
+                    d = parse_qs(cuerpo)
+                    if d.get("u") == ["yo@ejemplo.com"] and d.get("p") == ["secreta"]:
+                        return self._enviar(302, "", extra={"Location": "/y4/subscriptions/vplus/availability", "Set-Cookie": "sesion=1; Path=/"})
+                    return self._enviar(200, PORTADA.format(vis="block", error='<p role="alert">Usuario o contraseña incorrectos</p>'))
+                if "/json/availability/" in self.path:
+                    q = json.loads(cuerpo)
+                    sitio.consultas.append((q["o"], q["d"], q["f"]))
+                    if (q["o"], q["d"], q["f"]) == ("SJD", "GDL", MANANA.isoformat()):
+                        vuelos = [_vuelo(MANANA, "11:15", "13:47", "Y41145", "11:15 am", "1:47 pm"),
+                                  _vuelo(MANANA, "17:18", "19:50", "Y41147", "5:18 pm", "7:50 pm")]
+                        return self._enviar(200, json.dumps({"flightsOutbound": vuelos, "flightsInbound": []}), "application/json")
+                    return self._enviar(400, '{"code":"error.availability","message":"error.availability"}', "application/json")
+                self._enviar(404, "")
 
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.srv.server_port}/"
+        self.url = f"http://127.0.0.1:{self.srv.server_port}/y4/subscriptions/vplus"
 
 
 def _cfg(tmp_path: Path, url: str, contrasena="secreta") -> Config:
@@ -93,31 +161,72 @@ def _cfg(tmp_path: Path, url: str, contrasena="secreta") -> Config:
     return Config.desde_entorno()
 
 
-def test_leer_dia():
-    assert leer_dia("No hay vuelos disponibles", "2026-12-18") == []
-    vs = leer_dia("Y4 123 · 07:30 → 09:40\nY4 456 · 18:05 → 20:15", "2026-12-18")
-    assert [(v.sale, v.llega, v.numero) for v in vs] == [("07:30", "09:40", "Y4 123"), ("18:05", "20:15", "Y4 456")]
-    assert leer_dia("Algo raro que no se entiende", "2026-12-18") is None
+# --- Lectura (sin navegador) ---------------------------------------------------------------------
+
+def test_fecha_de_carrusel():
+    assert fecha_de_carrusel("viernes \n dic 18, 2026") == "2026-12-18"
+    assert fecha_de_carrusel("miércoles dic 09, 2026") == "2026-12-09"
+    assert fecha_de_carrusel("lo que sea") is None
+
+
+def test_leer_disponibilidad_real():
+    # Respuesta copiada de la página real (2026-12-17), recortada.
+    cuerpo = json.dumps({"flightsOutbound": [{"departure": "11:15 am", "arrival": "1:47 pm", "departureDateIso": "2026-12-18",
+        "departureDateTimeIso": "2026-12-18 11:15:00", "arrivalDateIso": None, "arrivalDateTimeIso": "2026-12-18 13:47:00",
+        "flightCode": "Y41145", "currency": "MXN", "totalPrice": "655.00"}], "flightsInbound": []})
+    [v] = leer_disponibilidad(200, cuerpo, "2026-12-18")
+    assert (v.fecha, v.sale, v.llega, v.numero) == ("2026-12-18", "11:15", "13:47", "Y4 1145")
+    assert leer_disponibilidad(400, '{"code":"error.availability","message":"error.availability"}', "2026-12-17") == []
+    with pytest.raises(RuntimeError):
+        leer_disponibilidad(500, '{"code":"otra"}', "2026-12-17")
+
+
+def test_horas_12h_sin_iso():
+    cuerpo = json.dumps({"flightsOutbound": [{"departure": "12:05 am", "arrival": "1:47 pm", "flightCode": "Y4900"}]})
+    [v] = leer_disponibilidad(200, cuerpo, "2026-12-18")
+    assert (v.sale, v.llega) == ("00:05", "13:47")
+
+
+# --- Con navegador -------------------------------------------------------------------------------
+
+@pytest.fixture
+def sin_pausas(monkeypatch):
+    monkeypatch.setattr("vuelos.volaris.Volaris._pausa", lambda *a, **k: None)
 
 
 @pytest.mark.skipif(not CHROME, reason="sin Chrome")
-def test_entra_busca_y_lee(tmp_path, monkeypatch):
-    monkeypatch.setattr("vuelos.volaris.Volaris._pausa", lambda *a, **k: None)
+def test_entra_busca_y_lee(tmp_path, sin_pausas):
     sitio = Sitio()
     v = Volaris(_cfg(tmp_path, sitio.url))
     try:
         r = v.buscar("SJD", "GDL")
-        assert sitio.intentos == 1
-        assert all(len(x) == 2 for x in r.values()) and len(r) == 2
+        assert sitio.logins == 1
+        assert r[HOY.isoformat()] == []
+        assert [(x.sale, x.numero) for x in r[MANANA.isoformat()]] == [("11:15", "Y4 1145"), ("17:18", "Y4 1147")]
+        # Solo se consultan las fechas activas; las grises no.
+        assert sorted(f for *_, f in sitio.consultas) == sorted([HOY.isoformat(), MANANA.isoformat()])
+
         r = v.buscar("GDL", "MEX")  # ya con sesión: no vuelve a iniciar
-        assert sitio.intentos == 1 and all(x == [] for x in r.values())
+        assert sitio.logins == 1 and all(x == [] for x in r.values())
     finally:
         v.cerrar()
 
 
 @pytest.mark.skipif(not CHROME, reason="sin Chrome")
-def test_contrasena_mala(tmp_path, monkeypatch):
-    monkeypatch.setattr("vuelos.volaris.Volaris._pausa", lambda *a, **k: None)
+def test_internacional_y_ruta_inexistente(tmp_path, sin_pausas):
+    sitio = Sitio()
+    v = Volaris(_cfg(tmp_path, sitio.url))
+    try:
+        r = v.buscar("SJD", "LAX")  # cambia a Internacional solo
+        assert set(r) == {HOY.isoformat(), MANANA.isoformat()}
+        with pytest.raises(RutaInexistente):
+            v.buscar("SJD", "XXX")
+    finally:
+        v.cerrar()
+
+
+@pytest.mark.skipif(not CHROME, reason="sin Chrome")
+def test_contrasena_mala(tmp_path, sin_pausas):
     sitio = Sitio()
     v = Volaris(_cfg(tmp_path, sitio.url, contrasena="mala"))
     try:

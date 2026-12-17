@@ -150,3 +150,12 @@ def test_olvida_dias_pasados(armado):
     estado.busquedas[0].avisados = {"2026-12-10": ["x"], HOY: ["y"]}
     v.vuelta()
     assert list(estado.busquedas[0].avisados) == [HOY]
+
+
+def test_ruta_inexistente_se_quita_y_avisa(armado):
+    from vuelos.modelos import RutaInexistente
+    v, estado, buscador, canal = armado
+    v.atender(msg("SJD XXX"))
+    buscador.respuestas[("SJD", "XXX")] = RutaInexistente("el Pase Anual no ofrece la ruta SJD→XXX")
+    v.vuelta()
+    assert estado.busquedas == [] and "Dejo de vigilar" in canal.enviados[0][1]

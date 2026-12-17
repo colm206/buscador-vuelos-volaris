@@ -60,7 +60,19 @@ rest_command:
 
 `vuelos_api_clave` en `secrets.yaml` va como `Bearer <API_CLAVE>`.
 
-## Instalar en el NAS
+## Instalar
+
+Hay dos maneras. La recomendada es como **complemento de Home Assistant**, junto a Chasqui Casa: le habla por la red interna de los complementos, sin abrir puertos, y el aviso provisional sale con el token del propio Home Assistant.
+
+### Como complemento de Home Assistant (recomendado)
+
+1. `scripts/preparar-complemento.sh` (copia el código dentro de `complemento-ha/buscador_vuelos/`).
+2. Copia la carpeta `complemento-ha/buscador_vuelos` a `/addons/buscador_vuelos` en Home Assistant (con el complemento Samba o SSH).
+3. Ajustes, Complementos, Tienda, menú de tres puntos, **Buscar actualizaciones**. Aparece en «Complementos locales». Instálalo (tarda unos minutos: trae Chromium).
+4. En Configuración llena tu usuario y contraseña del Pase Anual y `avisar_a` (tu nombre como sale en Personas del panel de Chasqui). Deja `chasqui_clave` vacía mientras no tengas el servicio de Chasqui: se avisa por el evento `chasqui_mandar`.
+5. Inicia y revisa el Registro.
+
+### Con Docker en el NAS
 
 1. Copia esta carpeta al NAS.
 2. `cp .env.ejemplo .env` y llénalo: tu usuario y contraseña del Pase Anual, y por dónde avisar. El `.env` se queda solo en el NAS: no va al repositorio.
@@ -76,8 +88,12 @@ La imagen sirve en amd64 y arm64. Chromium necesita unos 300 a 500 MB de RAM mie
 ### Conectarlo a Chasqui
 
 1. En Home Assistant abre el panel de Chasqui, pestaña **Servicios**, **Nuevo servicio**, «Lo atiende un programa mío», con el nombre «Vuelos Pase Anual».
-2. Copia su clave a `CHASQUI_CLAVE` y pon `CHASQUI_API=http://IP-DEL-EQUIPO-DE-HA:47802/api`. En la pestaña Red del complemento hay que darle un puerto a `47802/tcp`; no se abre en el router.
+2. Copia su clave a `chasqui_clave` (complemento) o `CHASQUI_CLAVE` (Docker). Como complemento, `chasqui_api` ya apunta a `http://local-chasqui-casa:47802/api` (si Home Assistant le da otro nombre a Chasqui Casa, está en su pestaña Información). Con Docker, `CHASQUI_API=http://IP-DEL-EQUIPO-DE-HA:47802/api` y en la pestaña Red de Chasqui Casa hay que darle un puerto a `47802/tcp`. No se abre en el router.
 3. Reinicia el buscador. En tu teléfono: Chasqui, «Servicios de tu casa», y agrega «Vuelos Pase Anual».
+
+## Cómo lee la página
+
+Visto con sesión el 17 de diciembre de 2026: tras «Buscar vuelos» sale un carrusel de fechas donde solo están activas las que se pueden reservar. Cada fecha pide sus vuelos a `/json/availability/…`, que contesta con la lista (`flightsOutbound`: hora, número de vuelo, lo que se paga) o con un error `error.availability` cuando no hay ninguno. El buscador da los mismos clics que una persona y lee esas respuestas, que no cambian con el diseño. Si la ruta es internacional cambia solo a «Internacional».
 
 ## Si Volaris cambia su página
 

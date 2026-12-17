@@ -19,6 +19,27 @@ def _num(nombre: str, defecto: float) -> float:
     return float(v) if v else defecto
 
 
+def cargar_opciones_ha(archivo: str = "/data/options.json") -> None:
+    """Dentro de Home Assistant (complemento), la configuración llega en options.json.
+
+    Se pasa a variables de entorno para que todo lo demás funcione igual que en Docker. Además,
+    con `homeassistant_api` el supervisor da un token para lanzar el evento chasqui_mandar.
+    """
+    if not os.environ.get("SUPERVISOR_TOKEN") or not Path(archivo).exists():
+        return
+    import json
+
+    opciones = json.loads(Path(archivo).read_text(encoding="utf-8"))
+    for clave, valor in opciones.items():
+        if valor not in (None, ""):
+            os.environ.setdefault(clave.upper(), str(valor))
+    if not opciones.get("chasqui_clave"):
+        # Sin la clave del servicio no hay Chasqui todavía: se avisa solo por Home Assistant.
+        os.environ.pop("CHASQUI_API", None)
+    os.environ.setdefault("HA_URL", "http://supervisor/core")
+    os.environ.setdefault("HA_TOKEN", os.environ["SUPERVISOR_TOKEN"])
+
+
 @dataclass
 class Config:
     volaris_url: str

@@ -1,0 +1,38 @@
+# Complemento de Home Assistant: el buscador corre junto a Chasqui Casa y le habla por la red
+# interna de los complementos, sin abrir puertos.
+name: Buscador de vuelos Pase Anual
+version: "0.1.0"
+slug: buscador_vuelos
+description: Vigila el Pase Anual de Volaris y avisa por Chasqui cuando aparece un vuelo.
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+# Para el aviso provisional: lanza el evento chasqui_mandar con el token del supervisor.
+homeassistant_api: true
+ports:
+  8088/tcp: null
+ports_description:
+  8088/tcp: API local para pedir búsquedas sin Chasqui (opcional). No abrir en el router.
+options:
+  volaris_usuario: ""
+  volaris_contrasena: ""
+  intervalo_min: 30
+  avisar_a: ""
+  chasqui_api: "http://local-chasqui-casa:47802/api"
+  chasqui_clave: ""
+  api_clave: ""
+  vigilar: ""
+  tz: America/Mazatlan
+schema:
+  volaris_usuario: email
+  volaris_contrasena: password
+  intervalo_min: int(10,240)
+  avisar_a: str
+  chasqui_api: str?
+  chasqui_clave: password?
+  api_clave: password?
+  vigilar: str?
+  tz: str

@@ -3,3 +3,5 @@ datos/
 __pycache__/
 *.pyc
 .pytest_cache/
+complemento-ha/buscador_vuelos/vuelos/
+complemento-ha/buscador_vuelos/requirements.txt

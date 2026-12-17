@@ -6,14 +6,13 @@ import random
 import signal
 import sys
 import threading
-import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from . import api_local
 from .avisos import Canal, ChasquiServicio, HomeAssistant, Varios
 from .comandos import interpretar
-from .config import Config
+from .config import Config, cargar_opciones_ha
 from .estado import Estado
 from .vigilante import Vigilante
 from .volaris import Volaris
@@ -131,6 +130,7 @@ def probar(cfg: Config, origen: str, destino: str) -> int:
 
 def main(argv: list[str]) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    cargar_opciones_ha()
     cfg = Config.desde_entorno()
     if len(argv) == 3 and argv[0] == "probar":
         return probar(cfg, argv[1], argv[2])

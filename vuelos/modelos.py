@@ -33,6 +33,10 @@ class SesionCaida(Exception):
     """Volaris no dejó entrar (contraseña, página cambiada o caída). Se reintenta en la siguiente vuelta."""
 
 
+class RutaInexistente(Exception):
+    """La página no ofrece ese origen o destino: no sirve reintentar."""
+
+
 class Buscador(Protocol):
     def buscar(self, origen: str, destino: str) -> dict[str, list[Vuelo]]:
         """Los vuelos disponibles por fecha (hoy y mañana). Una fecha sin vuelos va con lista vacía."""

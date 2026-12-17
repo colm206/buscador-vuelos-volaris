@@ -13,7 +13,7 @@ from . import aeropuertos
 from .avisos import Canal, Mensaje
 from .comandos import AYUDA, interpretar
 from .estado import Busqueda, Estado
-from .modelos import Buscador, SesionCaida, Vuelo
+from .modelos import Buscador, RutaInexistente, SesionCaida, Vuelo
 
 log = logging.getLogger("vuelos.vigilante")
 
@@ -65,6 +65,10 @@ class Vigilante:
                 self.estado.ultimo_error = str(e)
                 log.warning("Sin sesión en Volaris: %s", e)
                 break  # sin sesión, las demás rutas fallarían igual
+            except RutaInexistente as e:
+                with self.cerrojo:
+                    self._ruta_inexistente(origen, destino, str(e))
+                continue
             except Exception as e:  # noqa: BLE001 — una ruta con problemas no detiene a las demás
                 hubo_fallo = True
                 self.estado.ultimo_error = f"{origen}-{destino}: {e}"
@@ -108,6 +112,15 @@ class Vigilante:
             return
         for v in nuevos:
             b.avisados.setdefault(v.fecha, []).append(v.clave)
+
+    def _ruta_inexistente(self, origen: str, destino: str, motivo: str) -> None:
+        # Buscar cada media hora algo que no existe no sirve: se avisa y se quita.
+        for b in [b for b in self.estado.busquedas if (b.origen, b.destino) == (origen, destino)]:
+            self.estado.quitar(b.para, numero=b.id)
+            try:
+                self.canal.enviar(b.para, f"Dejo de vigilar #{b.id}: {motivo}. Revisa los códigos de los aeropuertos.")
+            except Exception:  # noqa: BLE001
+                log.exception("No pude avisar a %s", b.para)
 
     def _seguir_fallos(self, hubo_fallo: bool) -> None:
         if not hubo_fallo:
