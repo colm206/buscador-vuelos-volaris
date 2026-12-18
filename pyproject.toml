@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+# El código vive en la carpeta del complemento (Home Assistant solo ve esa carpeta al construir).
+pythonpath = ["buscador_vuelos"]
+testpaths = ["tests"]

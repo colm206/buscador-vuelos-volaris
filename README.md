@@ -66,11 +66,10 @@ Hay dos maneras. La recomendada es como **complemento de Home Assistant**, junto
 
 ### Como complemento de Home Assistant (recomendado)
 
-1. `scripts/preparar-complemento.sh` (copia el código dentro de `complemento-ha/buscador_vuelos/`).
-2. Copia la carpeta `complemento-ha/buscador_vuelos` a `/addons/buscador_vuelos` en Home Assistant (con el complemento Samba o SSH).
-3. Ajustes, Complementos, Tienda, menú de tres puntos, **Buscar actualizaciones**. Aparece en «Complementos locales». Instálalo (tarda unos minutos: trae Chromium).
-4. En Configuración llena tu usuario y contraseña del Pase Anual y `avisar_a` (tu nombre como sale en Personas del panel de Chasqui). Deja `chasqui_clave` vacía mientras no tengas el servicio de Chasqui: se avisa por el evento `chasqui_mandar`.
-5. Inicia y revisa el Registro.
+1. Ajustes, Aplicaciones, **Instalar aplicación**, menú de tres puntos, **Repositorios**, y agrega `https://github.com/colm206/buscador-vuelos-volaris` (el repositorio tiene que ser público: Home Assistant no lee repositorios privados). Si es privado, copia la carpeta `buscador_vuelos` a `/addons/` por Samba o SSH y aparece en «Complementos locales».
+2. Instala **Buscador de vuelos Pase Anual** (tarda unos minutos: trae Chromium).
+3. En Configuración llena tu usuario y contraseña del Pase Anual, `avisar_a` (tu nombre como sale en Personas del panel de Chasqui) y `chasqui_clave` (ver abajo). Sin `chasqui_clave` avisa por el evento `chasqui_mandar`.
+4. Inicia y revisa el Registro.
 
 ### Con Docker en el NAS
 
@@ -81,7 +80,7 @@ Hay dos maneras. La recomendada es como **complemento de Home Assistant**, junto
    docker compose run --rm buscador-vuelos probar SJD GDL
    ```
    Tiene que listar los vuelos de hoy y de mañana, o decir «sin vuelos». Las capturas de lo que vio el navegador quedan en `datos/diagnostico/`.
-4. Arráncalo: `docker compose up -d --build`. Para ver el registro: `docker compose logs -f`.
+4. Arráncalo: `docker compose up -d --build` (usa la misma imagen que el complemento, de `buscador_vuelos/`). Para ver el registro: `docker compose logs -f`.
 
 La imagen sirve en amd64 y arm64. Chromium necesita unos 300 a 500 MB de RAM mientras busca.
 
@@ -97,7 +96,7 @@ Visto con sesión el 17 de diciembre de 2026: tras «Buscar vuelos» sale un car
 
 ## Si Volaris cambia su página
 
-Los selectores están en `vuelos/volaris.py` (`SELECTORES`). Para ajustarlos sin reconstruir la imagen, crea `datos/selectores.json` solo con los que cambian:
+Los selectores están en `buscador_vuelos/vuelos/volaris.py` (`SELECTORES`). Para ajustarlos sin reconstruir la imagen, crea `datos/selectores.json` solo con los que cambian:
 
 ```json
 {"origen": "input#origin", "buscar": "button.search"}
@@ -108,19 +107,19 @@ Cada vez que algo falla se guarda una captura y el HTML en `datos/diagnostico/` 
 ## Desarrollo
 
 ```bash
-pip install -r requirements.txt pytest
+pip install -r buscador_vuelos/requirements.txt pytest
 python -m pytest            # las pruebas del navegador usan google-chrome o CHROME_RUTA; sin él se saltan
 ```
 
 | Archivo | Qué hace |
 |---|---|
-| `vuelos/volaris.py` | Entra al Pase Anual, busca y lee los resultados (Playwright) |
-| `vuelos/vigilante.py` | Revisa las rutas, decide qué es nuevo, avisa y atiende las órdenes |
-| `vuelos/comandos.py` | Entiende lo que se escribe por chat |
-| `vuelos/avisos.py` | Chasqui (servicio) y Home Assistant |
-| `vuelos/estado.py` | Rutas vigiladas y lo ya avisado, en `datos/estado.json` |
-| `vuelos/api_local.py` | Órdenes por HTTP |
-| `vuelos/aeropuertos.txt` | Los mismos aeropuertos que usa «Vuelos» de Chasqui Casa |
+| `buscador_vuelos/vuelos/volaris.py` | Entra al Pase Anual, busca y lee los resultados (Playwright) |
+| `buscador_vuelos/vuelos/vigilante.py` | Revisa las rutas, decide qué es nuevo, avisa y atiende las órdenes |
+| `buscador_vuelos/vuelos/comandos.py` | Entiende lo que se escribe por chat |
+| `buscador_vuelos/vuelos/avisos.py` | Chasqui (servicio) y Home Assistant |
+| `buscador_vuelos/vuelos/estado.py` | Rutas vigiladas y lo ya avisado, en `datos/estado.json` |
+| `buscador_vuelos/vuelos/api_local.py` | Órdenes por HTTP |
+| `buscador_vuelos/vuelos/aeropuertos.txt` | Los mismos aeropuertos que usa «Vuelos» de Chasqui Casa |
 
 ## Riesgos
 

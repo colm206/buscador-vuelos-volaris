@@ -1,5 +1,6 @@
 # Imagen oficial de Playwright: trae Chromium y sus bibliotecas, igual en amd64 y arm64.
-# La versión tiene que coincidir con la de requirements.txt.
+# La versión tiene que coincidir con la de requirements.txt. Home Assistant construye desde esta
+# carpeta, así que el código vive aquí dentro.
 FROM mcr.microsoft.com/playwright/python:v1.66.0-noble
 
 WORKDIR /app
@@ -9,12 +10,6 @@ COPY vuelos ./vuelos
 
 # /data guarda las rutas vigiladas, el perfil del navegador (cookies) y las capturas de diagnóstico.
 ENV DATOS=/data \
-    PYTHONUNBUFFERED=1 \
-    TZ=America/Mazatlan
-VOLUME /data
-
-# Sin root: el navegador no necesita privilegios.
-RUN useradd -m -u 1001 vuelos && mkdir -p /data && chown vuelos /data
-USER vuelos
+    PYTHONUNBUFFERED=1
 
 ENTRYPOINT ["python", "-m", "vuelos"]
