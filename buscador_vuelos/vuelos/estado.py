@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -32,6 +33,9 @@ class Estado:
         self.ultima_vuelta: str | None = None
         self.sesion_ok: bool | None = None
         self.ultimo_error: str | None = None
+        self.pausado = False  # desde el panel: no se busca hasta reanudar
+        # Rutas de «vigilar» ya agregadas una vez: si alguien las quita, un reinicio no las revive.
+        self.sembradas: list[str] = []
         self._leer()
 
     def _leer(self) -> None:
@@ -42,14 +46,26 @@ class Estado:
         self.siguiente_id = datos.get("siguiente_id", 1)
         self.chasqui_desde = datos.get("chasqui_desde", 0)
         self.ultima_vuelta = datos.get("ultima_vuelta")
+        self.pausado = bool(datos.get("pausado", False))
+        self.sembradas = list(datos.get("sembradas", []))
+        if datos.get("version", 1) < 2:
+            # Hasta la 0.3.0 los avisos a una serie escrita de corrido no salían por Home
+            # Assistant (la casa no la reconocía), pero se daban por avisados. Se olvidan, para
+            # que lleguen ahora.
+            for b in self.busquedas:
+                if re.fullmatch(r"[0-9A-Fa-f]{12}", b.para.strip()):
+                    b.avisados = {}
 
     def guardar(self) -> None:
         with self._cerrojo:
             datos = {
+                "version": 2,
                 "busquedas": [asdict(b) for b in self.busquedas],
                 "siguiente_id": self.siguiente_id,
                 "chasqui_desde": self.chasqui_desde,
                 "ultima_vuelta": self.ultima_vuelta,
+                "pausado": self.pausado,
+                "sembradas": self.sembradas,
             }
             self.archivo.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.archivo.with_suffix(".tmp")

@@ -49,6 +49,9 @@ class Vigilante:
         """Una pasada por todas las rutas vigiladas."""
         ahora = self.reloj()
         with self.cerrojo:
+            if self.estado.pausado:
+                log.info("En pausa: no busco.")
+                return
             self.estado.ultima_vuelta = ahora.isoformat(timespec="seconds")
             rutas = self.estado.rutas()
             if not rutas:

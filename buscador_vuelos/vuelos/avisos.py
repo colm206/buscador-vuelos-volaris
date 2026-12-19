@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -77,6 +78,19 @@ class ChasquiServicio(Canal):
         return mensajes, int(r.get("ultimo", desde))
 
 
+SERIE_SUELTA = re.compile(r"^[0-9A-Fa-f]{12}$")
+
+
+def serie_con_guiones(para: str) -> str:
+    """chasqui_mandar reconoce la serie solo como la enseña Chasqui («80E4-34A9-873D»); si se
+    escribió de corrido («80E434A9873D») la casa la busca como nombre y no encuentra a nadie
+    (pasó el 2026-12-19: el primer aviso no salió). Se le ponen los guiones."""
+    limpio = para.strip().replace(" ", "")
+    if SERIE_SUELTA.match(limpio):
+        return "-".join(limpio[i:i + 4] for i in range(0, 12, 4)).upper()
+    return para
+
+
 class HomeAssistant(Canal):
     """Aviso provisional: lanza el evento `chasqui_mandar`, que Chasqui Casa (0.19+) manda como
     mensaje de la casa a esa persona. Solo envía; las órdenes llegan por la API local."""
@@ -89,11 +103,10 @@ class HomeAssistant(Canal):
         self.avisar_a = avisar_a
 
     def enviar(self, para: str, texto: str, botones: list[str] | None = None) -> None:
-        # Por esta vía la casa no sabe de botones: se escriben como texto.
-        if botones:
-            texto += "\nResponde: " + " / ".join(botones)
+        # Por esta vía no hay quien lea la respuesta a un botón (las órdenes llegan por el
+        # servicio de Chasqui o la API local), así que el aviso va sin botones.
         # `para` puede ser la serie o el nombre: chasqui_mandar acepta los dos.
-        destino = para or self.avisar_a
+        destino = serie_con_guiones(para or self.avisar_a)
         _http("POST", f"{self.url}/api/events/chasqui_mandar", self.cab, {"para": destino, "mensaje": texto})
 
 

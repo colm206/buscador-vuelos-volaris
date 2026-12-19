@@ -13,9 +13,14 @@ class _Vig:
         self.estado = estado
         self.cerrojo = threading.RLock()
         self.pedidas = 0
+        self.ordenes = []
 
     def pedir_vuelta(self):
         self.pedidas += 1
+
+    def atender(self, m):
+        self.ordenes.append((m.de, m.texto))
+        return "Listo, vigilo <SJD>."
 
 
 def test_pagina_y_escapado(tmp_path):
@@ -65,5 +70,35 @@ def test_solo_ingress(tmp_path):
         raise AssertionError("debía rechazar")
     except urllib.error.HTTPError as err:
         assert err.code == 403
+    finally:
+        srv.shutdown()
+
+
+def _post(url, datos=b""):
+    req = urllib.request.Request(url, data=datos, method="POST",
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+    return urllib.request.urlopen(req).read().decode()
+
+
+def test_rutas_y_pausa_desde_el_panel(tmp_path):
+    e = Estado(tmp_path / "estado.json")
+    b, _ = e.agregar("SJD", "GDL", "80E434A9873D", datetime(2026, 12, 19))
+    v = _Vig(e)
+    srv = arrancar(0, v, tmp_path / "diag", solo_ingress=False, avisar_a="80E434A9873D")
+    base = f"http://127.0.0.1:{srv.server_port}/"
+    try:
+        html = _post(base + "agregar", b"origen=gdl&destino=Los+Cabos")
+        assert v.ordenes == [("80E434A9873D", "de gdl a Los Cabos")]
+        assert "Listo, vigilo &lt;SJD&gt;." in html  # la respuesta se enseña una vez, escapada
+        assert "Listo, vigilo" not in urllib.request.urlopen(base).read().decode()
+
+        html = _post(base + "pausar")
+        assert e.pausado and "en pausa" in html and "Reanudar búsqueda" in html
+        assert Estado(tmp_path / "estado.json").pausado  # se guarda
+        _post(base + "reanudar")
+        assert not e.pausado and v.pedidas == 1
+
+        _post(base + "quitar", f"id={b.id}".encode())
+        assert e.busquedas == []
     finally:
         srv.shutdown()

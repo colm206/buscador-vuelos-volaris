@@ -9,7 +9,7 @@ Vigila rutas en paseanual.volaris.com con tu cuenta y te avisa por Chasqui en cu
 3. **Rutas a vigilar desde el arranque** (opcional): `SJD-GDL, GDL-SJD`.
 4. **Clave del servicio de Chasqui**: en el panel de Chasqui, pestaña Servicios, crea «Vuelos Pase Anual» («Lo atiende un programa mío») y copia aquí su clave. Luego, en tu teléfono, agrégalo desde «Servicios de tu casa». Sin clave, los avisos llegan como mensaje de la casa (evento `chasqui_mandar`).
 
-Inicia el complemento y abre **Vuelos** en la barra lateral: enseña las rutas, el último resultado y un botón «Buscar ahora». El Registro dice cuántos vuelos vio por fecha en cada vuelta.
+Inicia el complemento y abre **Vuelos** en la barra lateral: ahí agregas o quitas rutas, pausas o reanudas la búsqueda, ves el último resultado y tienes «Buscar ahora». Las rutas de «vigilar» se agregan solo la primera vez; luego se manejan desde el panel. El Registro dice cuántos vuelos vio por fecha en cada vuelta.
 
 ## Por chat con «Vuelos Pase Anual»
 
