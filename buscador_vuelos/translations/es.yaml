@@ -11,6 +11,9 @@ configuration:
   avisar_a:
     name: A quién avisar
     description: Tu nombre como sale en Personas del panel de Chasqui (o tu serie). Para avisos y rutas de «vigilar».
+  contactos:
+    name: Quiénes pueden recibir avisos
+    description: Nombre=serie separados por comas, por ejemplo César=80E4-34A9-873D, Dany=XXXX-XXXX-XXXX. Sin serie, se usa el nombre como sale en Personas de Chasqui. En el panel eliges por ruta a quién avisar.
   chasqui_api:
     name: API de Chasqui Casa
     description: Déjala así si Chasqui Casa está instalada como complemento local.

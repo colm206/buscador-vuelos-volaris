@@ -39,6 +39,7 @@ class Vigilante:
         self.fallos_seguidos = 0
         self.avisado_fallo = False
         self.pedir_vuelta: Callable[[], None] = lambda: None  # lo conecta el programa principal
+        self.contactos: dict[str, str] = {}  # nombre → destino, de la configuración
         # Las órdenes llegan por otros hilos (Chasqui, API local) mientras el principal busca: el
         # cerrojo protege el estado, pero no se toma durante la búsqueda en el navegador.
         self.cerrojo = threading.RLock()
@@ -108,11 +109,15 @@ class Vigilante:
             lineas.append(f"\n{_dia(fecha, hoy).capitalize()}:")
             lineas += [f"• {v.linea()}" for v in sorted(nuevos, key=lambda x: x.sale) if v.fecha == fecha]
         lineas.append("\nReserva en paseanual.volaris.com. Sigo vigilando por si aparece otro.")
-        try:
-            # Con botones: un toque para dejar de vigilar cuando ya se reservó.
-            self.canal.enviar(b.para, "\n".join(lineas), botones=[f"Quitar {b.id}", "Sigue buscando"])
-        except Exception:  # noqa: BLE001 — si no salió, se intenta en la siguiente vuelta
-            log.exception("No pude avisar a %s", b.para)
+        salio = False
+        for para in b.destinos():
+            try:
+                # Con botones: un toque para dejar de vigilar cuando ya se reservó.
+                self.canal.enviar(para, "\n".join(lineas), botones=[f"Quitar {b.id}", "Sigue buscando"])
+                salio = True
+            except Exception:  # noqa: BLE001 — si no salió, se intenta en la siguiente vuelta
+                log.exception("No pude avisar a %s", para)
+        if not salio:
             return
         for v in nuevos:
             b.avisados.setdefault(v.fecha, []).append(v.clave)
@@ -121,10 +126,11 @@ class Vigilante:
         # Buscar cada media hora algo que no existe no sirve: se avisa y se quita.
         for b in [b for b in self.estado.busquedas if (b.origen, b.destino) == (origen, destino)]:
             self.estado.quitar(b.para, numero=b.id)
-            try:
-                self.canal.enviar(b.para, f"Dejo de vigilar #{b.id}: {motivo}. Revisa los códigos de los aeropuertos.")
-            except Exception:  # noqa: BLE001
-                log.exception("No pude avisar a %s", b.para)
+            for para in b.destinos():
+                try:
+                    self.canal.enviar(para, f"Dejo de vigilar #{b.id}: {motivo}. Revisa los códigos de los aeropuertos.")
+                except Exception:  # noqa: BLE001
+                    log.exception("No pude avisar a %s", para)
 
     def _seguir_fallos(self, hubo_fallo: bool) -> None:
         if not hubo_fallo:
@@ -142,7 +148,7 @@ class Vigilante:
             )
 
     def _a_todos(self, texto: str) -> None:
-        for para in {b.para for b in self.estado.busquedas}:
+        for para in {d for b in self.estado.busquedas for d in b.destinos()}:
             try:
                 self.canal.enviar(para, texto)
             except Exception:  # noqa: BLE001
@@ -165,7 +171,7 @@ class Vigilante:
             return "¡Hola! " + AYUDA
         if m.tipo not in ("text", "respuesta"):
             return "Por ahora solo entiendo texto. " + AYUDA.split("\n", 1)[1]
-        c = interpretar(m.texto)
+        c = interpretar(m.texto, self.contactos.keys())
         para = m.de
         if m.nombre and m.nombre != m.de:
             self.estado.adoptar(m.nombre, m.de)
@@ -174,12 +180,20 @@ class Vigilante:
         if c.tipo == "ayuda":
             return AYUDA
         if c.tipo == "agregar":
-            b, nueva = self.estado.agregar(c.origen, c.destino, para, self.reloj())
+            avisar = None
+            if c.quien == "todos":
+                avisar = list(dict.fromkeys(self.contactos.values())) or None
+            elif c.quien:
+                avisar = [self.contactos[c.quien]]
+            b, nueva = self.estado.agregar(c.origen, c.destino, para, self.reloj(), avisar)
+            quienes = self.nombres(b)
             ruta = f"{aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}"
             if not nueva:
-                return f"Ya estoy vigilando {ruta} (#{b.id}). Último resultado: {b.ultimo_resultado or 'aún sin revisar'}."
+                return (f"Ya estoy vigilando {ruta} (#{b.id}); aviso a {quienes}. "
+                        f"Último resultado: {b.ultimo_resultado or 'aún sin revisar'}.")
             self.pedir_vuelta()
-            return f"Listo, vigilo {ruta} (#{b.id}). Reviso ahora mismo y luego cada media hora; te escribo en cuanto aparezca un lugar."
+            return (f"Listo, vigilo {ruta} (#{b.id}) y aviso a {quienes}. Reviso ahora mismo y luego cada media hora; "
+                    "escribo en cuanto aparezca un lugar.")
         if c.tipo == "listar":
             return self._lista(para)
         if c.tipo == "quitar":
@@ -199,6 +213,12 @@ class Vigilante:
             return "Sigo vigilando. Te escribo si aparece otro horario."
         return "No te entendí. " + AYUDA
 
+    def nombres(self, b: Busqueda) -> str:
+        """A quién avisa esa ruta, con los nombres de la configuración cuando se conocen."""
+        inverso = {_llano(d): n for n, d in self.contactos.items()}
+        n = [inverso.get(_llano(d), "ti" if d == b.para else d) for d in b.destinos()]
+        return " y ".join(dict.fromkeys(n))
+
     def _lista(self, para: str) -> str:
         mias = self.estado.de(para)
         if not mias:
@@ -206,7 +226,7 @@ class Vigilante:
         lineas = ["Vigilo:"]
         for b in mias:
             ultimo = f" — {b.ultimo_resultado}" if b.ultimo_resultado else " — aún sin revisar"
-            lineas.append(f"#{b.id} {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}{ultimo}")
+            lineas.append(f"#{b.id} {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)} (aviso a {self.nombres(b)}){ultimo}")
         return "\n".join(lineas)
 
     def _estado(self) -> str:
@@ -216,3 +236,7 @@ class Vigilante:
         if e.sesion_ok is False and e.ultimo_error:
             t += f"\nÚltimo error: {e.ultimo_error}"
         return t
+
+
+def _llano(x: str) -> str:
+    return x.replace("-", "").replace(" ", "").upper()

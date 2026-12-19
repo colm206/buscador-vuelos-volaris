@@ -69,6 +69,7 @@ def servicio(cfg: Config) -> int:
     canal = _canal(cfg)
     volaris = Volaris(cfg)
     vigilante = Vigilante(estado, volaris, canal, reloj=lambda: datetime.now(zona))
+    vigilante.contactos = cfg.contactos
 
     despertar = threading.Event()
     parar = threading.Event()

@@ -40,6 +40,25 @@ def cargar_opciones_ha(archivo: str = "/data/options.json") -> None:
     os.environ.setdefault("HA_TOKEN", os.environ["SUPERVISOR_TOKEN"])
 
 
+def _sin_guiones(x: str) -> str:
+    return x.replace("-", "").replace(" ", "").upper()
+
+
+def leer_contactos(texto: str, avisar_a: str = "") -> dict[str, str]:
+    """«César=80E4-34A9-873D, Dany» → {"César": "80E4-34A9-873D", "Dany": "Dany"}. Quien está en
+    AVISAR_A siempre queda, el primero; si no está en la lista, con su propio texto como nombre."""
+    contactos: dict[str, str] = {}
+    for pieza in filter(None, (p.strip() for p in texto.replace(";", ",").split(","))):
+        nombre, _, destino = pieza.partition("=")
+        nombre, destino = nombre.strip(), (destino.strip() or nombre.strip())
+        if nombre:
+            contactos[nombre] = destino
+    if avisar_a and not any(_sin_guiones(d) == _sin_guiones(avisar_a) or _sin_guiones(n) == _sin_guiones(avisar_a)
+                            for n, d in contactos.items()):
+        contactos = {avisar_a: avisar_a, **contactos}
+    return contactos
+
+
 @dataclass
 class Config:
     volaris_url: str
@@ -58,6 +77,8 @@ class Config:
     ha_url: str
     ha_token: str
     avisar_a: str
+    # Quiénes pueden recibir avisos: nombre → serie o nombre en Chasqui («César=80E4-34A9-873D, Dany»).
+    contactos: dict[str, str]
     # API local para pedir búsquedas sin Chasqui (curl, rest_command de Home Assistant).
     api_puerto: int
     api_clave: str
@@ -80,6 +101,7 @@ class Config:
             ha_url=os.environ.get("HA_URL", "").rstrip("/"),
             ha_token=_secreto("HA_TOKEN"),
             avisar_a=os.environ.get("AVISAR_A", "").strip(),
+            contactos=leer_contactos(os.environ.get("CONTACTOS", ""), os.environ.get("AVISAR_A", "").strip()),
             api_puerto=int(_num("API_PUERTO", 8088)),
             api_clave=_secreto("API_CLAVE"),
             vigilar_al_iniciar=os.environ.get("VIGILAR", "").strip(),

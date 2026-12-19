@@ -21,6 +21,11 @@ class Busqueda:
     avisados: dict[str, list[str]] = field(default_factory=dict)
     ultima_revision: str | None = None
     ultimo_resultado: str | None = None
+    # A quién llegan los avisos de esta ruta (series o nombres de Chasqui). Vacío: solo a `para`.
+    avisar: list[str] = field(default_factory=list)
+
+    def destinos(self) -> list[str]:
+        return list(self.avisar) or [self.para]
 
 
 class Estado:
@@ -75,12 +80,16 @@ class Estado:
 
     # --- Operaciones -------------------------------------------------------------------------
 
-    def agregar(self, origen: str, destino: str, para: str, ahora: datetime) -> tuple[Busqueda, bool]:
-        """La búsqueda nueva, o la que ya existía para esa persona y ruta (segundo valor False)."""
+    def agregar(self, origen: str, destino: str, para: str, ahora: datetime, avisar: list[str] | None = None) -> tuple[Busqueda, bool]:
+        """La búsqueda nueva, o la que ya existía para esa persona y ruta (segundo valor False).
+        Con `avisar`, cambia también a quién llegan los avisos de esa ruta."""
         for b in self.busquedas:
             if b.origen == origen and b.destino == destino and b.para == para:
+                if avisar is not None and avisar != b.avisar:
+                    b.avisar = list(avisar)
+                    self.guardar()
                 return b, False
-        b = Busqueda(self.siguiente_id, origen, destino, para, ahora.isoformat(timespec="seconds"))
+        b = Busqueda(self.siguiente_id, origen, destino, para, ahora.isoformat(timespec="seconds"), avisar=list(avisar or []))
         self.siguiente_id += 1
         self.busquedas.append(b)
         self.guardar()
