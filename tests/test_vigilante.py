@@ -18,6 +18,7 @@ class CanalFalso(Canal):
 
     def enviar(self, para, texto, botones=None):
         self.enviados.append((para, texto))
+        self.botones = botones
 
 
 class BuscadorFalso:
@@ -159,3 +160,22 @@ def test_ruta_inexistente_se_quita_y_avisa(armado):
     buscador.respuestas[("SJD", "XXX")] = RutaInexistente("el Pase Anual no ofrece la ruta SJD→XXX")
     v.vuelta()
     assert estado.busquedas == [] and "Dejo de vigilar" in canal.enviados[0][1]
+
+
+def test_aviso_trae_botones_y_quitar_con_un_toque(armado):
+    v, estado, buscador, canal = armado
+    v.atender(msg("SJD GDL"))
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [Vuelo(HOY, "20:00")], MANANA: []}
+    v.vuelta()
+    assert canal.botones == ["Quitar 1", "Sigue buscando"]
+    assert "Sigo vigilando" in v.atender(Mensaje(2, "ABC123", "César", "respuesta", "Sigue buscando"))
+    assert "Dejo de vigilar" in v.atender(Mensaje(3, "ABC123", "César", "respuesta", "Quitar 1"))
+    assert estado.busquedas == []
+
+
+def test_rutas_de_arranque_pasan_a_la_serie_de_quien_escribe(armado):
+    v, estado, *_ = armado
+    from datetime import datetime as dt
+    estado.agregar("SJD", "GDL", "Cesar", dt(2026, 12, 17))
+    r = v.atender(Mensaje(1, "ABC123", "César", "text", "lista"))
+    assert "SJD" in r and estado.busquedas[0].para == "ABC123"

@@ -9,7 +9,7 @@ from . import aeropuertos
 
 @dataclass(frozen=True)
 class Comando:
-    tipo: str  # agregar, listar, quitar, ahora, estado, ayuda, desconocido
+    tipo: str  # agregar, listar, quitar, ahora, estado, sigue, ayuda, desconocido
     origen: str | None = None
     destino: str | None = None
     numero: int | None = None  # para quitar; 0 = todas
@@ -45,6 +45,8 @@ def interpretar(texto: str) -> Comando:
         return Comando("ahora")
     if t in {"estado", "como vas", "status"}:
         return Comando("estado")
+    if t in {"sigue buscando", "sigue", "seguir", "ok", "gracias"}:
+        return Comando("sigue")
 
     m = re.fullmatch(r"(?:quitar|quita|borrar|borra|cancelar|cancela|eliminar|elimina|parar|para|detener)\s+(.+)", t)
     if m:
