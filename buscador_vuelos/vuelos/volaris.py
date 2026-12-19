@@ -150,6 +150,11 @@ class Volaris:
         )
         self._ctx.set_default_timeout(30_000)
         self.page = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
+        # Se anotan todas las respuestas de vuelos, lleguen cuando lleguen (también tras una
+        # navegación completa), en vez de esperar una en concreto: la página real no siempre las
+        # pide en el mismo momento.
+        self._respuestas: list = []
+        self.page.on("response", lambda r: self._respuestas.append(r) if JSON_DISPONIBILIDAD in r.url else None)
 
     def cerrar(self) -> None:
         try:
@@ -284,11 +289,40 @@ class Volaris:
         self.guardar_diagnostico(f"sin ruta {origen}-{destino}")
         raise RutaInexistente(f"el Pase Anual no ofrece la ruta {origen}→{destino}")
 
-    def _esperar_disponibilidad(self, accion) -> tuple[int, str]:
-        with self.page.expect_response(lambda r: JSON_DISPONIBILIDAD in r.url, timeout=60_000) as info:
-            accion()
-        r = info.value
-        return r.status, r.text()
+    def _esperar_disponibilidad(self, accion, segundos: float = 45) -> tuple[int, str] | None:
+        """Hace la acción y devuelve la respuesta de vuelos que provoca, o None si no llegó ninguna."""
+        antes = len(self._respuestas)
+        accion()
+        fin = time.monotonic() + segundos
+        while time.monotonic() < fin:
+            if len(self._respuestas) > antes:
+                r = self._respuestas[-1]
+                try:
+                    return r.status, r.text()
+                except Exception:  # noqa: BLE001 — la página navegó y el cuerpo ya no existe
+                    return r.status, ""
+            self.page.wait_for_timeout(500)
+        return None
+
+    def _sin_vuelos_visible(self) -> bool:
+        try:
+            return bool(SIN_VUELOS.search(self.page.locator("body").inner_text(timeout=2_000)))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _leer_fecha(self, fecha: str, respuesta: tuple[int, str] | None, tile=None) -> list[Vuelo]:
+        """Los vuelos de una fecha. Sin respuesta JSON se vuelve a tocar la fecha una vez y, si la
+        página dice «no se han encontrado vuelos», se toma como vacía."""
+        if respuesta is None and tile is not None:
+            respuesta = self._esperar_disponibilidad(tile.click, segundos=30)
+        if respuesta is not None and respuesta[1]:
+            return leer_disponibilidad(respuesta[0], respuesta[1], fecha)
+        if respuesta is not None and respuesta[0] == 400:
+            return []
+        if self._sin_vuelos_visible():
+            return []
+        self.guardar_diagnostico(f"sin respuesta {fecha}")
+        raise RuntimeError(f"la página no dio los vuelos del {fecha}")
 
     def _fechas(self) -> list[tuple[str, object, bool]]:
         """Las fechas activas del carrusel: (aaaa-mm-dd, elemento, ¿es la elegida?)."""
@@ -324,27 +358,25 @@ class Volaris:
     def _buscar(self, origen: str, destino: str) -> dict[str, list[Vuelo]]:
         p = self.page
         self._llenar(origen, destino)
-        estado, cuerpo = self._esperar_disponibilidad(lambda: p.locator(self.sel["buscar"]).first.click())
+        primera = self._esperar_disponibilidad(lambda: p.locator(self.sel["buscar"]).first.click())
         self._quieto()
         self._pausa(1, 2)
 
         fechas = self._fechas()
         if not fechas:
             # Sin carrusel: puede ser «no se han encontrado vuelos» para todo el rango.
-            if SIN_VUELOS.search(p.locator("body").inner_text()):
+            if self._sin_vuelos_visible():
                 return {}
             self.guardar_diagnostico(f"sin fechas {origen}-{destino}")
             raise RuntimeError("no encontré el carrusel de fechas en los resultados")
 
         resultado: dict[str, list[Vuelo]] = {}
-        elegida = next((f for f, _, es in fechas if es), None)
-        if elegida:
-            resultado[elegida] = leer_disponibilidad(estado, cuerpo, elegida)
+        for fecha, tile, es_elegida in fechas:
+            if es_elegida:
+                resultado[fecha] = self._leer_fecha(fecha, primera, tile)
         for fecha, tile, es_elegida in fechas:
             if es_elegida:
                 continue
-            estado, cuerpo = self._esperar_disponibilidad(tile.click)
-            resultado[fecha] = leer_disponibilidad(estado, cuerpo, fecha)
+            resultado[fecha] = self._leer_fecha(fecha, self._esperar_disponibilidad(tile.click, segundos=30), tile)
             self._pausa(0.8, 1.6)
         return resultado
-
