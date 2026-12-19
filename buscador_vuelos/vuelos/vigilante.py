@@ -104,9 +104,10 @@ class Vigilante:
         for fecha in sorted({v.fecha for v in nuevos}):
             lineas.append(f"\n{_dia(fecha, hoy).capitalize()}:")
             lineas += [f"• {v.linea()}" for v in sorted(nuevos, key=lambda x: x.sale) if v.fecha == fecha]
-        lineas.append("\nReserva en paseanual.volaris.com. Sigo vigilando; «quitar %d» para parar." % b.id)
+        lineas.append("\nReserva en paseanual.volaris.com. Sigo vigilando por si aparece otro.")
         try:
-            self.canal.enviar(b.para, "\n".join(lineas))
+            # Con botones: un toque para dejar de vigilar cuando ya se reservó.
+            self.canal.enviar(b.para, "\n".join(lineas), botones=[f"Quitar {b.id}", "Sigue buscando"])
         except Exception:  # noqa: BLE001 — si no salió, se intenta en la siguiente vuelta
             log.exception("No pude avisar a %s", b.para)
             return
@@ -163,6 +164,8 @@ class Vigilante:
             return "Por ahora solo entiendo texto. " + AYUDA.split("\n", 1)[1]
         c = interpretar(m.texto)
         para = m.de
+        if m.nombre and m.nombre != m.de:
+            self.estado.adoptar(m.nombre, m.de)
         if c.error:
             return c.error
         if c.tipo == "ayuda":
@@ -189,6 +192,8 @@ class Vigilante:
             return "Reviso ahora mismo."
         if c.tipo == "estado":
             return self._estado()
+        if c.tipo == "sigue":
+            return "Sigo vigilando. Te escribo si aparece otro horario."
         return "No te entendí. " + AYUDA
 
     def _lista(self, para: str) -> str:

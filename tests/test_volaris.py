@@ -77,7 +77,8 @@ document.querySelector('.CvoSearchLastMinute-submit').onclick=()=>{
     div.innerHTML='<div><p>'+f.texto+'</p></div>';
     if (f.activa) div.onclick=()=>{document.querySelectorAll('.CvoFlightDateSelector-selectedDate').forEach(x=>x.classList.remove('CvoFlightDateSelector-selectedDate')); div.classList.add('CvoFlightDateSelector-selectedDate'); pedir(f.iso);};
     c.appendChild(div);}
-  pedir(FECHAS.find(f=>f.elegida).iso);
+  if (__JSON_INICIAL__) pedir(FECHAS.find(f=>f.elegida).iso);
+  else document.getElementById('res').textContent='Cargando';
 };
 </script></main></body></html>"""
 
@@ -103,7 +104,7 @@ def _vuelo(dia: date, sale: str, llega: str, n: str, s12: str, l12: str) -> dict
 class Sitio:
     """Imitación del Pase Anual. SJD→GDL: hoy nada, mañana dos vuelos."""
 
-    def __init__(self):
+    def __init__(self, json_inicial=True):
         self.logins = 0
         self.consultas = []
         sitio = self
@@ -129,7 +130,7 @@ class Sitio:
                 if self.path.startswith("/y4/subscriptions/vplus/availability"):
                     if not self._sesion():
                         return self._enviar(302, "", extra={"Location": "/y4/subscriptions/vplus"})
-                    return self._enviar(200, BUSQUEDA.replace("__FECHAS__", _fechas()))
+                    return self._enviar(200, BUSQUEDA.replace("__FECHAS__", _fechas()).replace("__JSON_INICIAL__", "true" if json_inicial else "false"))
                 self._enviar(200, PORTADA.format(vis="none", error=""))
 
             def do_POST(self):  # noqa: N802
@@ -235,3 +236,25 @@ def test_contrasena_mala(tmp_path, sin_pausas):
         assert list((tmp_path / "diagnostico").glob("*.png"))
     finally:
         v.cerrar()
+
+
+@pytest.mark.skipif(not CHROME, reason="sin Chrome")
+def test_sin_json_al_buscar(tmp_path, sin_pausas, monkeypatch):
+    # Si «Buscar vuelos» no pide los vuelos de la fecha elegida, se vuelve a tocar esa fecha.
+    monkeypatch.setattr("vuelos.volaris.Volaris._esperar_disponibilidad",
+                        lambda self, accion, segundos=45: _espera_corta(self, accion))
+    sitio = Sitio(json_inicial=False)
+    v = Volaris(_cfg(tmp_path, sitio.url))
+    try:
+        r = v.buscar("SJD", "GDL")
+        assert [x.numero for x in r[MANANA.isoformat()]] == ["Y4 1145", "Y4 1147"]
+        assert r[HOY.isoformat()] == []
+    finally:
+        v.cerrar()
+
+
+_original = Volaris._esperar_disponibilidad
+
+
+def _espera_corta(self, accion):
+    return _original(self, accion, segundos=3)

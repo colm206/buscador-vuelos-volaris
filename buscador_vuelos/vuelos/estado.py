@@ -90,6 +90,22 @@ class Estado:
             self.guardar()
         return quitadas
 
+    def adoptar(self, nombre: str, serie: str) -> int:
+        """Pasa a la serie de Chasqui las búsquedas que se crearon con el nombre de la persona
+        (las de VIGILAR o de la API local), para que las vea y las quite desde su chat."""
+        from .aeropuertos import normalizar
+
+        n = 0
+        for b in self.busquedas:
+            if b.para != serie and nombre and normalizar(b.para) == normalizar(nombre):
+                if any(o.para == serie and (o.origen, o.destino) == (b.origen, b.destino) for o in self.busquedas):
+                    continue
+                b.para = serie
+                n += 1
+        if n:
+            self.guardar()
+        return n
+
     def rutas(self) -> list[tuple[str, str]]:
         """Cada ruta una sola vez, aunque la vigilen varias personas: se busca una vez por vuelta."""
         vistas: list[tuple[str, str]] = []

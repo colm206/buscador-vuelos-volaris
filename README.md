@@ -25,7 +25,7 @@ Mañana 18/12:
 • 07:30 → 09:40  vuelo Y4 123
 ```
 
-Un mismo vuelo se avisa una sola vez. Si aparece otro horario en la misma ruta, se avisa solo del nuevo. La ruta se sigue vigilando hasta que la quitas. Si Volaris no deja entrar tres vueltas seguidas, también te avisa, y te vuelve a escribir cuando se arregla.
+El aviso trae botones para dejar de vigilar esa ruta («Quitar N») o seguir buscando. Un mismo vuelo se avisa una sola vez. Si aparece otro horario en la misma ruta, se avisa solo del nuevo. La ruta se sigue vigilando hasta que la quitas. Si Volaris no deja entrar tres vueltas seguidas, también te avisa, y te vuelve a escribir cuando se arregla.
 
 ## Cómo llegan los mensajes
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import random
 import signal
 import sys
@@ -9,7 +10,7 @@ import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import api_local
+from . import api_local, panel
 from .avisos import Canal, ChasquiServicio, HomeAssistant, Varios
 from .comandos import interpretar
 from .config import Config, cargar_opciones_ha
@@ -93,6 +94,11 @@ def servicio(cfg: Config) -> int:
         threading.Thread(target=_escuchar_chasqui, args=(canal, vigilante, parar), name="chasqui", daemon=True).start()
     if cfg.api_clave:
         api_local.arrancar(cfg.api_puerto, cfg.api_clave, vigilante, cfg.avisar_a)
+    # Panel: en Home Assistant va por ingress (8099); en Docker, solo si se pide con PANEL_PUERTO.
+    en_ha = bool(os.environ.get("SUPERVISOR_TOKEN"))
+    puerto_panel = int(os.environ.get("PANEL_PUERTO") or (8099 if en_ha else 0))
+    if puerto_panel:
+        panel.arrancar(puerto_panel, vigilante, cfg.datos / "diagnostico", solo_ingress=en_ha)
 
     log.info("Buscador listo: cada %.0f min, avisos por %s, %d rutas.", cfg.intervalo_min, canal.nombre, len(estado.rutas()))
     try:

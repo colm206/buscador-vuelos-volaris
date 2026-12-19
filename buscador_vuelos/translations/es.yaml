@@ -1,0 +1,30 @@
+configuration:
+  volaris_usuario:
+    name: Correo del Pase Anual
+    description: El correo con el que entras a paseanual.volaris.com.
+  volaris_contrasena:
+    name: Contraseña del Pase Anual
+    description: Solo se guarda en esta configuración de Home Assistant.
+  intervalo_min:
+    name: Cada cuántos minutos revisar
+    description: Con ±15 % al azar. Menos de 30 aumenta el riesgo de que Volaris bloquee la cuenta.
+  avisar_a:
+    name: A quién avisar
+    description: Tu nombre como sale en Personas del panel de Chasqui (o tu serie). Para avisos y rutas de «vigilar».
+  chasqui_api:
+    name: API de Chasqui Casa
+    description: Déjala así si Chasqui Casa está instalada como complemento local.
+  chasqui_clave:
+    name: Clave del servicio de Chasqui
+    description: La que enseña el panel de Chasqui al crear el servicio «Vuelos Pase Anual». Vacía, avisa por el evento chasqui_mandar.
+  api_clave:
+    name: Clave de la API local (opcional)
+    description: Para pedir búsquedas por HTTP en el puerto 8088 (rest_command). Vacía, la API no arranca.
+  vigilar:
+    name: Rutas a vigilar desde el arranque
+    description: Separadas por comas, por ejemplo SJD-GDL, GDL-SJD.
+  tz:
+    name: Zona horaria
+    description: La de los horarios que se muestran.
+network:
+  8088/tcp: API local para pedir búsquedas sin Chasqui (opcional). No abrir en el router.
