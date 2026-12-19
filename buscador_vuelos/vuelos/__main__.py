@@ -86,7 +86,11 @@ def servicio(cfg: Config) -> int:
     for ruta in filter(None, (r.strip() for r in cfg.vigilar_al_iniciar.split(","))):
         c = interpretar(ruta)
         if c.tipo == "agregar" and not c.error:
-            estado.agregar(c.origen, c.destino, cfg.avisar_a or "api", datetime.now(zona))
+            clave = f"{c.origen}-{c.destino}"
+            if clave not in estado.sembradas:
+                estado.agregar(c.origen, c.destino, cfg.avisar_a or "api", datetime.now(zona))
+                estado.sembradas.append(clave)
+                estado.guardar()
         else:
             log.error("No entiendo la ruta %r de VIGILAR", ruta)
 
@@ -98,7 +102,8 @@ def servicio(cfg: Config) -> int:
     en_ha = bool(os.environ.get("SUPERVISOR_TOKEN"))
     puerto_panel = int(os.environ.get("PANEL_PUERTO") or (8099 if en_ha else 0))
     if puerto_panel:
-        panel.arrancar(puerto_panel, vigilante, cfg.datos / "diagnostico", solo_ingress=en_ha)
+        panel.arrancar(puerto_panel, vigilante, cfg.datos / "diagnostico", solo_ingress=en_ha,
+                       avisar_a=cfg.avisar_a or "panel")
 
     log.info("Buscador listo: cada %.0f min, avisos por %s, %d rutas.", cfg.intervalo_min, canal.nombre, len(estado.rutas()))
     try:

@@ -179,3 +179,64 @@ def test_rutas_de_arranque_pasan_a_la_serie_de_quien_escribe(armado):
     estado.agregar("SJD", "GDL", "Cesar", dt(2026, 12, 17))
     r = v.atender(Mensaje(1, "ABC123", "César", "text", "lista"))
     assert "SJD" in r and estado.busquedas[0].para == "ABC123"
+
+
+def test_serie_con_guiones():
+    from vuelos.avisos import serie_con_guiones
+    assert serie_con_guiones("80E434A9873D") == "80E4-34A9-873D"
+    assert serie_con_guiones("80e4 34a9 873d") == "80E4-34A9-873D"
+    assert serie_con_guiones("80E4-34A9-873D") == "80E4-34A9-873D"
+    assert serie_con_guiones("Cesar") == "Cesar"
+
+
+def test_ha_manda_serie_con_guiones(monkeypatch):
+    from vuelos import avisos
+    mandado = {}
+    monkeypatch.setattr(avisos, "_http", lambda metodo, url, cab, cuerpo=None, **k: mandado.update(cuerpo))
+    avisos.HomeAssistant("http://ha", "t", "80E434A9873D").enviar("", "hola", botones=["Quitar 1"])
+    assert mandado == {"para": "80E4-34A9-873D", "mensaje": "hola"}
+
+
+def test_migracion_olvida_avisos_a_serie_suelta(tmp_path):
+    import json as _json
+    from vuelos.estado import Estado
+    archivo = tmp_path / "estado.json"
+    archivo.write_text(_json.dumps({"busquedas": [
+        {"id": 1, "origen": "SJD", "destino": "GDL", "para": "80E434A9873D", "creada": "x", "avisados": {"2026-12-20": ["a"]}},
+        {"id": 2, "origen": "SJD", "destino": "GDL", "para": "Cesar", "creada": "x", "avisados": {"2026-12-20": ["a"]}},
+    ]}))
+    e = Estado(archivo)
+    assert e.busquedas[0].avisados == {} and e.busquedas[1].avisados == {"2026-12-20": ["a"]}
+    e.busquedas[0].avisados = {"2026-12-20": ["b"]}
+    e.guardar()
+    assert Estado(archivo).busquedas[0].avisados == {"2026-12-20": ["b"]}  # solo una vez
+
+
+def test_en_pausa_no_busca(tmp_path):
+    from datetime import datetime as _dt
+    from vuelos.estado import Estado
+    from vuelos.vigilante import Vigilante
+
+    class B:
+        llamadas = 0
+
+        def buscar(self, o, d):
+            B.llamadas += 1
+            return {}
+
+    class C:
+        nombre = "x"
+        recibe = False
+
+        def enviar(self, *a, **k):
+            pass
+
+    e = Estado(tmp_path / "e.json")
+    e.agregar("SJD", "GDL", "Cesar", _dt(2026, 12, 19))
+    e.pausado = True
+    v = Vigilante(e, B(), C(), reloj=lambda: _dt(2026, 12, 19, 8))
+    v.vuelta()
+    assert B.llamadas == 0
+    e.pausado = False
+    v.vuelta()
+    assert B.llamadas == 1
