@@ -240,3 +240,43 @@ def test_en_pausa_no_busca(tmp_path):
     e.pausado = False
     v.vuelta()
     assert B.llamadas == 1
+
+
+def test_leer_contactos():
+    from vuelos.config import leer_contactos
+    assert leer_contactos("César=80E4-34A9-873D, Dany", "80E434A9873D") == {"César": "80E4-34A9-873D", "Dany": "Dany"}
+    assert leer_contactos("Dany", "80E434A9873D") == {"80E434A9873D": "80E434A9873D", "Dany": "Dany"}
+    assert leer_contactos("", "Cesar") == {"Cesar": "Cesar"}
+
+
+def test_avisa_a_los_dos_y_por_chat(tmp_path):
+    from datetime import datetime as _dt
+    from vuelos.avisos import Mensaje
+    from vuelos.estado import Estado
+    from vuelos.modelos import Vuelo
+    from vuelos.vigilante import Vigilante
+
+    enviados = []
+
+    class C:
+        nombre = "x"
+        recibe = False
+
+        def enviar(self, para, texto, botones=None):
+            enviados.append(para)
+
+    class B:
+        def buscar(self, o, d):
+            return {"2026-12-20": [Vuelo("2026-12-20", "11:15", "13:47", "Y4 1145")]}
+
+    e = Estado(tmp_path / "e.json")
+    v = Vigilante(e, B(), C(), reloj=lambda: _dt(2026, 12, 19, 8))
+    v.contactos = {"César": "80E4-34A9-873D", "Dany": "Dany"}
+    r = v.atender(Mensaje(1, "80E434A9873D", "Cesar", "text", "SJD GDL los dos"))
+    assert "César y Dany" in r
+    v.vuelta()
+    assert sorted(enviados) == ["80E4-34A9-873D", "Dany"]
+    # Cambiar a solo Dany por chat: misma ruta, otro destinatario.
+    r = v.atender(Mensaje(2, "80E434A9873D", "Cesar", "text", "SJD GDL para dany"))
+    assert e.busquedas[0].avisar == ["Dany"] and "aviso a Dany" in r
+    assert "(aviso a Dany)" in v.atender(Mensaje(3, "80E434A9873D", "Cesar", "text", "lista"))

@@ -17,7 +17,6 @@ from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .avisos import Mensaje
 
 log = logging.getLogger("vuelos.panel")
 
@@ -37,6 +36,7 @@ button{{background:#03a9f4;color:#fff;border:0;border-radius:18px;padding:8px 16
 button.gris{{background:#e0e0e0;color:#222}} button.rojo{{background:#db4437}}
 form.linea{{display:inline}} .fila{{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}}
 input[type=text]{{padding:8px 10px;border:1px solid #bbb;border-radius:8px;font-size:1em;width:9em;text-transform:uppercase}}
+label.casilla{{margin-right:14px;white-space:nowrap}}
 .aviso{{background:#e8f5e9;border-radius:8px;padding:8px 10px;margin-bottom:10px}}
 img{{max-width:100%;border:1px solid #ddd;border-radius:6px;margin-top:6px}}
 </style></head><body>
@@ -59,9 +59,10 @@ img{{max-width:100%;border:1px solid #ddd;border-radius:6px;margin-top:6px}}
 <span>→</span>
 <input type="text" name="destino" placeholder="Destino (GDL)" maxlength="40" required list="aeropuertos">
 <button>Agregar ruta</button>
+<div style="width:100%">Avisar a: {casillas}</div>
 </form>
 <datalist id="aeropuertos">{opciones}</datalist>
-<div class="gris" style="margin-top:6px">Código de aeropuerto o ciudad. Los avisos van a {avisar_a}.</div>
+<div class="gris" style="margin-top:6px">Código de aeropuerto o ciudad. Para cambiar a quién avisa una ruta que ya está, agrégala otra vez con otras casillas.</div>
 </div>
 <h2>Diagnóstico</h2>
 <div class="caja">{diag}</div>
@@ -86,6 +87,15 @@ def _opciones() -> str:
         return ""
 
 
+def _casillas(contactos: dict[str, str], avisar_a: str) -> str:
+    # Marcada de entrada: la persona de «avisar_a».
+    llano = lambda x: x.replace("-", "").replace(" ", "").upper()  # noqa: E731
+    return "".join(
+        f'<label class="casilla"><input type="checkbox" name="avisar" value="{_e(n)}"'
+        f'{" checked" if llano(d) == llano(avisar_a) or llano(n) == llano(avisar_a) else ""}> {_e(n)}</label>'
+        for n, d in contactos.items())
+
+
 def pagina(vigilante, carpeta_diag: Path, aviso: str = "", avisar_a: str = "") -> str:
     estado = vigilante.estado
     with vigilante.cerrojo:
@@ -94,7 +104,7 @@ def pagina(vigilante, carpeta_diag: Path, aviso: str = "", avisar_a: str = "") -
         error = f'<div class="mal">Último problema: {_e(estado.ultimo_error)}</div>' if estado.ultimo_error else ""
         if estado.busquedas:
             filas = "".join(
-                f"<tr><td>#{b.id}</td><td>{_e(b.origen)} → {_e(b.destino)}</td><td>{_e(b.para)}</td>"
+                f"<tr><td>#{b.id}</td><td>{_e(b.origen)} → {_e(b.destino)}</td><td>{_e(vigilante.nombres(b))}</td>"
                 f"<td>{_e(b.ultimo_resultado)}</td><td class='gris'>{_e(b.ultima_revision)}</td>"
                 f"<td><form class='linea' method='post' action='quitar'><input type='hidden' name='id' value='{b.id}'>"
                 f"<button class='rojo'>Quitar</button></form></td></tr>"
@@ -122,7 +132,7 @@ def pagina(vigilante, carpeta_diag: Path, aviso: str = "", avisar_a: str = "") -
         marcha='<span class="mal">en pausa</span>' if pausado else '<span class="ok">en marcha</span>',
         accion_pausa="reanudar" if pausado else "pausar",
         texto_pausa="Reanudar búsqueda" if pausado else "Pausar búsqueda",
-        opciones=_opciones(), avisar_a=_e(avisar_a),
+        opciones=_opciones(), casillas=_casillas(getattr(vigilante, "contactos", {}) or {avisar_a: avisar_a}, avisar_a),
     )
 
 
@@ -130,8 +140,26 @@ def arrancar(puerto: int, vigilante, carpeta_diag: Path, solo_ingress: bool = Tr
     # Lo que contestó la última acción, para enseñarlo una vez al volver a la página.
     ultimo_aviso = {"texto": ""}
 
-    def ordenar(texto: str) -> str:
-        return vigilante.atender(Mensaje(0, avisar_a, avisar_a, "text", texto)) or ""
+    def agregar(origen: str, destino: str, elegidos: list[str]) -> str:
+        from .comandos import interpretar
+
+        origen, destino = origen.strip(), destino.strip()
+        if not origen or not destino:
+            return "Escribe origen y destino."
+        c = interpretar(f"de {origen} a {destino}")
+        if c.error or c.tipo != "agregar":
+            return c.error or "No entendí la ruta."
+        contactos = getattr(vigilante, "contactos", {}) or {avisar_a: avisar_a}
+        avisar = [contactos[n] for n in elegidos if n in contactos]
+        if not avisar:
+            return "Marca al menos a una persona para avisarle."
+        with vigilante.cerrojo:
+            b, nueva = vigilante.estado.agregar(c.origen, c.destino, avisar_a, vigilante.reloj(), avisar)
+            quienes = vigilante.nombres(b)
+        vigilante.pedir_vuelta()
+        if nueva:
+            return f"Listo, vigilo {c.origen} → {c.destino} y aviso a {quienes}. Reviso ahora mismo."
+        return f"{c.origen} → {c.destino} ya estaba; ahora aviso a {quienes}."
 
     def quitar(numero: int) -> str:
         with vigilante.cerrojo:
@@ -197,17 +225,15 @@ def arrancar(puerto: int, vigilante, carpeta_diag: Path, solo_ingress: bool = Tr
             if not self._permitido():
                 return
             largo = min(int(self.headers.get("Content-Length") or 0), 10_000)
-            campos = {k: v[0] for k, v in parse_qs(self.rfile.read(largo).decode("utf-8", "replace")).items()}
+            campos_lista = parse_qs(self.rfile.read(largo).decode("utf-8", "replace"))
+            campos = {k: v[0] for k, v in campos_lista.items()}
             accion = self.path.split("?", 1)[0]
             try:
                 if accion == "/ahora":
                     vigilante.pedir_vuelta()
                     texto = "Listo, busco en un momento."
                 elif accion == "/agregar":
-                    origen = campos.get("origen", "").strip()
-                    destino = campos.get("destino", "").strip()
-                    # Mismo camino que por chat: entiende códigos y nombres de ciudad.
-                    texto = ordenar(f"de {origen} a {destino}") if origen and destino else "Escribe origen y destino."
+                    texto = agregar(campos.get("origen", ""), campos.get("destino", ""), campos_lista.get("avisar", []))
                 elif accion == "/quitar":
                     texto = quitar(int(campos.get("id", "0")))
                 elif accion in ("/pausar", "/reanudar"):

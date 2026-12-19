@@ -14,11 +14,13 @@ class Comando:
     destino: str | None = None
     numero: int | None = None  # para quitar; 0 = todas
     error: str | None = None
+    quien: str | None = None  # a quién avisar de esa ruta: un nombre de contacto o «todos»
 
 
 AYUDA = (
     "Busco vuelos del Pase Anual Volaris y te aviso en cuanto aparece uno. Escríbeme:\n"
     "• «SJD GDL» o «de Los Cabos a Guadalajara»: empiezo a vigilar esa ruta (hoy y mañana).\n"
+    "• «SJD GDL los dos» o «SJD GDL para Dany»: además aviso a esa persona (o a todos).\n"
     "• «lista»: las rutas que estoy vigilando.\n"
     "• «quitar 2» o «quitar todo»: dejo de vigilar.\n"
     "• «ahora»: reviso en este momento sin esperar a la siguiente vuelta.\n"
@@ -32,7 +34,20 @@ def _limpio(texto: str) -> str:
     return aeropuertos.normalizar(texto).strip(" .!¡?¿")
 
 
-def interpretar(texto: str) -> Comando:
+def _quien(t: str, contactos) -> tuple[str, str | None]:
+    """Separa «… los dos» o «… para Dany» del final de una ruta."""
+    m = re.fullmatch(r"(.+?)\s+(?:para\s+|a\s+)?(?:los dos|las dos|ambos|ambas|todos)", t)
+    if m:
+        return m.group(1), "todos"
+    for nombre in sorted(contactos, key=len, reverse=True):
+        n = aeropuertos.normalizar(nombre)
+        m = re.fullmatch(rf"(.+?)\s+(?:para|a)\s+{re.escape(n)}", t)
+        if n and m:
+            return m.group(1), nombre
+    return t, None
+
+
+def interpretar(texto: str, contactos=()) -> Comando:
     t = _limpio(texto)
     if not t:
         return Comando("ayuda")
@@ -63,8 +78,11 @@ def interpretar(texto: str) -> Comando:
 
     # Lo demás se lee como una ruta, con o sin palabra delante («buscar SJD GDL»).
     t = re.sub(rf"^{_PALABRAS_AGREGAR}\s+", "", t)
+    t, quien = _quien(t, contactos)
     ruta = _ruta(t)
     if ruta:
+        if quien and not ruta.error:
+            return Comando("agregar", origen=ruta.origen, destino=ruta.destino, quien=quien)
         return ruta
     return Comando("desconocido")
 

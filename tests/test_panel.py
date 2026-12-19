@@ -18,9 +18,14 @@ class _Vig:
     def pedir_vuelta(self):
         self.pedidas += 1
 
-    def atender(self, m):
-        self.ordenes.append((m.de, m.texto))
-        return "Listo, vigilo <SJD>."
+    contactos = {"César": "80E4-34A9-873D", "Dany <3": "Dany"}
+
+    def reloj(self):
+        return datetime(2026, 12, 19, 8)
+
+    def nombres(self, b):
+        inv = {d: n for n, d in self.contactos.items()}
+        return " y ".join(inv.get(d, d) for d in b.destinos())
 
 
 def test_pagina_y_escapado(tmp_path):
@@ -87,18 +92,28 @@ def test_rutas_y_pausa_desde_el_panel(tmp_path):
     srv = arrancar(0, v, tmp_path / "diag", solo_ingress=False, avisar_a="80E434A9873D")
     base = f"http://127.0.0.1:{srv.server_port}/"
     try:
-        html = _post(base + "agregar", b"origen=gdl&destino=Los+Cabos")
-        assert v.ordenes == [("80E434A9873D", "de gdl a Los Cabos")]
-        assert "Listo, vigilo &lt;SJD&gt;." in html  # la respuesta se enseña una vez, escapada
+        html = urllib.request.urlopen(base).read().decode()
+        assert 'value="César" checked' in html and "Dany &lt;3" in html  # casillas, escapadas
+
+        html = _post(base + "agregar", "origen=gdl&destino=Los+Cabos&avisar=César&avisar=Dany+<3".encode())
+        nueva = e.busquedas[-1]
+        assert (nueva.origen, nueva.destino, nueva.avisar) == ("GDL", "SJD", ["80E4-34A9-873D", "Dany"])
+        assert "aviso a César y Dany &lt;3" in html  # la respuesta se enseña una vez, escapada
         assert "Listo, vigilo" not in urllib.request.urlopen(base).read().decode()
 
+        # Otra vez la misma ruta con otras casillas: cambia a quién avisa, no se duplica.
+        _post(base + "agregar", "origen=GDL&destino=SJD&avisar=Dany+<3".encode())
+        assert len(e.busquedas) == 2 and e.busquedas[-1].avisar == ["Dany"]
+        assert "Marca al menos" in _post(base + "agregar", b"origen=GDL&destino=SJD")
+
+        pedidas = v.pedidas
         html = _post(base + "pausar")
         assert e.pausado and "en pausa" in html and "Reanudar búsqueda" in html
         assert Estado(tmp_path / "estado.json").pausado  # se guarda
         _post(base + "reanudar")
-        assert not e.pausado and v.pedidas == 1
+        assert not e.pausado and v.pedidas == pedidas + 1
 
         _post(base + "quitar", f"id={b.id}".encode())
-        assert e.busquedas == []
+        assert [x.id for x in e.busquedas] == [nueva.id]
     finally:
         srv.shutdown()
