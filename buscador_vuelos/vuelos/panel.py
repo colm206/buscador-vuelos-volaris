@@ -44,6 +44,7 @@ img{{max-width:100%;border:1px solid #ddd;border-radius:6px;margin-top:6px}}
 {aviso}
 <div class="caja">
 <div>Búsqueda: {marcha}</div>
+{revisando}
 <div>Sesión en Volaris: {sesion}</div>
 <div class="gris">Última revisión: {ultima}</div>
 {error}
@@ -127,6 +128,8 @@ def pagina(vigilante, carpeta_diag: Path, aviso: str = "", avisar_a: str = "") -
     else:
         diag = '<span class="gris">Sin capturas: no ha fallado nada.</span>'
     return PAGINA.format(
+        revisando=(f'<div class="ok">Buscando ahora: {_e(vigilante.revisando)}</div>'
+                   if getattr(vigilante, "revisando", "") else ""),
         sesion=sesion, ultima=_e(ultima), error=error, rutas=rutas, diag=diag,
         aviso=f'<div class="aviso">{_e(aviso)}</div>' if aviso else "",
         marcha='<span class="mal">en pausa</span>' if pausado else '<span class="ok">en marcha</span>',
@@ -158,7 +161,7 @@ def arrancar(puerto: int, vigilante, carpeta_diag: Path, solo_ingress: bool = Tr
             quienes = vigilante.nombres(b)
         vigilante.pedir_vuelta()
         if nueva:
-            return f"Listo, vigilo {c.origen} → {c.destino} y aviso a {quienes}. Reviso ahora mismo."
+            return f"Listo, vigilo {c.origen} → {c.destino} y aviso a {quienes}. Reviso ahora mismo y, al terminar, te llega por Chasqui la confirmación de que ya busca."
         return f"{c.origen} → {c.destino} ya estaba; ahora aviso a {quienes}."
 
     def quitar(numero: int) -> str:

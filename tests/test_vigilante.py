@@ -87,7 +87,11 @@ def test_agregar_y_avisar_una_sola_vez(armado):
     assert "#1" in r and llamadas == [1]
 
     v.vuelta()
-    assert canal.enviados == []  # no hay vuelos: no se molesta
+    # Sin vuelos solo llega, una vez, la confirmación de que ya busca.
+    assert len(canal.enviados) == 1 and "Ya estoy buscando" in canal.enviados[0][1]
+    v.vuelta()
+    assert len(canal.enviados) == 1  # en las siguientes vueltas sin vuelos no se molesta
+    canal.enviados.clear()
 
     buscador.respuestas[("SJD", "GDL")] = {HOY: [], MANANA: [Vuelo(MANANA, "07:30", "09:40", "Y4 123")]}
     v.vuelta()
@@ -142,7 +146,8 @@ def test_avisa_fallos_de_sesion_una_vez_y_la_recuperacion(armado):
     assert len(canal.enviados) == 1 and "contraseña rechazada" in canal.enviados[0][1]
     buscador.respuestas[("SJD", "GDL")] = {HOY: [], MANANA: []}
     v.vuelta()
-    assert len(canal.enviados) == 2 and "volver a entrar" in canal.enviados[1][1]
+    textos = [t for _, t in canal.enviados[1:]]
+    assert any("volver a entrar" in t for t in textos) and any("Ya estoy buscando" in t for t in textos)
 
 
 def test_olvida_dias_pasados(armado):
@@ -280,3 +285,12 @@ def test_avisa_a_los_dos_y_por_chat(tmp_path):
     r = v.atender(Mensaje(2, "80E434A9873D", "Cesar", "text", "SJD GDL para dany"))
     assert e.busquedas[0].avisar == ["Dany"] and "aviso a Dany" in r
     assert "(aviso a Dany)" in v.atender(Mensaje(3, "80E434A9873D", "Cesar", "text", "lista"))
+
+
+def test_fallo_de_ruta_se_ve_en_el_resultado(armado):
+    v, estado, buscador, canal = armado
+    v.atender(msg("SJD GDL"))
+    buscador.respuestas[("SJD", "GDL")] = RuntimeError("la página no dio los vuelos")
+    v.vuelta()
+    assert "no pude revisar" in estado.busquedas[0].ultimo_resultado
+    assert v.revisando == ""

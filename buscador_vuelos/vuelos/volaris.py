@@ -51,7 +51,16 @@ SELECTORES: dict[str, str] = {
     "fecha": ".CvoCarouselSlider-slide",
     "fecha_inactiva": "CvoFlightDateSelector-disabled",
     "fecha_elegida": "CvoFlightDateSelector-selectedDate",
+    # Cada vuelo de la fecha elegida, tal como lo pinta la página (visto el 2026-12-20).
+    "tarjeta": "article.CvoCollapsibleDirectFlightRow",
 }
+
+# Lee de cada tarjeta lo necesario; los nombres de clase son los de Caravelo.
+_JS_TARJETAS = """els => els.map(a => {
+  const t = c => [...a.querySelectorAll('.CvoCollapsibleDirectFlightRow-' + c)].map(e => e.textContent.trim());
+  return {horas: t('hour'), codigo: (t('flightCode')[0] || ''), precio: (t('totalPrice')[0] || ''),
+          moneda: (t('currency')[0] || 'MXN')};
+})"""
 
 MESES = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "set": 9, "oct": 10, "nov": 11, "dic": 12}
 FECHA_CARRUSEL = re.compile(r"([a-záéíóú]{3})[a-z.]*\s+(\d{1,2}),?\s+(\d{4})", re.I)
@@ -101,6 +110,26 @@ def leer_disponibilidad(estado_http: int, cuerpo: str, fecha: str) -> list[Vuelo
             llega=_hhmm(f.get("arrivalDateTimeIso"), f.get("arrival")),
             numero=numero,
             detalle=f"pagas ${precio} {f.get('currency', 'MXN')}" if precio else "",
+        ))
+    return vuelos
+
+
+def vuelos_de_tarjetas(tarjetas: list[dict], fecha: str) -> list[Vuelo]:
+    """Los vuelos leídos de las tarjetas de la página, cuando no llegó la respuesta JSON
+    (pasó el 2026-12-20: la página enseñaba el vuelo de hoy sin pedirlo a /json/availability/)."""
+    vuelos = []
+    for t in tarjetas:
+        horas = t.get("horas") or []
+        if not horas:
+            continue
+        codigo = re.sub(r"\s+", "", str(t.get("codigo") or ""))
+        precio = t.get("precio")
+        vuelos.append(Vuelo(
+            fecha=fecha,
+            sale=_hhmm(None, horas[0]),
+            llega=_hhmm(None, horas[1]) if len(horas) > 1 else "",
+            numero=re.sub(r"^(Y4)(\d+)$", r"\1 \2", codigo),
+            detalle=f"pagas ${precio} {t.get('moneda') or 'MXN'}" if precio else "",
         ))
     return vuelos
 
@@ -311,18 +340,41 @@ class Volaris:
             return False
 
     def _leer_fecha(self, fecha: str, respuesta: tuple[int, str] | None, tile=None) -> list[Vuelo]:
-        """Los vuelos de una fecha. Sin respuesta JSON se vuelve a tocar la fecha una vez y, si la
-        página dice «no se han encontrado vuelos», se toma como vacía."""
-        if respuesta is None and tile is not None:
-            respuesta = self._esperar_disponibilidad(tile.click, segundos=30)
+        """Los vuelos de una fecha: de la respuesta JSON si llegó; si no, de lo que pinta la
+        página para esa fecha; y si tampoco, se vuelve a tocar la fecha una vez."""
         if respuesta is not None and respuesta[1]:
             return leer_disponibilidad(respuesta[0], respuesta[1], fecha)
         if respuesta is not None and respuesta[0] == 400:
             return []
-        if self._sin_vuelos_visible():
-            return []
+        vistos = self._vuelos_en_pagina(fecha)
+        if vistos is None and tile is not None:
+            respuesta = self._esperar_disponibilidad(tile.click, segundos=30)
+            if respuesta is not None and respuesta[1]:
+                return leer_disponibilidad(respuesta[0], respuesta[1], fecha)
+            vistos = self._vuelos_en_pagina(fecha)
+        if vistos is not None:
+            return vistos
         self.guardar_diagnostico(f"sin respuesta {fecha}")
         raise RuntimeError(f"la página no dio los vuelos del {fecha}")
+
+    def _vuelos_en_pagina(self, fecha: str, segundos: float = 8) -> list[Vuelo] | None:
+        """Lo que la página enseña para la fecha elegida; None si la elegida es otra o aún no
+        se ve ni vuelo ni «no se han encontrado vuelos»."""
+        fin = time.monotonic() + segundos
+        while True:
+            elegida = next((f for f, _, es in self._fechas() if es), None)
+            if elegida == fecha:
+                try:
+                    tarjetas = self.page.eval_on_selector_all(self.sel["tarjeta"], _JS_TARJETAS)
+                except Exception:  # noqa: BLE001
+                    tarjetas = []
+                if tarjetas:
+                    return vuelos_de_tarjetas(tarjetas, fecha)
+                if self._sin_vuelos_visible():
+                    return []
+            if time.monotonic() >= fin:
+                return None
+            self.page.wait_for_timeout(500)
 
     def _fechas(self) -> list[tuple[str, object, bool]]:
         """Las fechas activas del carrusel: (aaaa-mm-dd, elemento, ¿es la elegida?)."""

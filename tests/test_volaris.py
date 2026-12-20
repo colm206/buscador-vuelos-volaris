@@ -70,6 +70,17 @@ async function pedir(f){
   const r=await fetch('/y4/subscriptions/vplus/json/availability/abc',{method:'POST',body:JSON.stringify({o,d,f})});
   document.getElementById('res').textContent = r.status==200 ? 'vuelos' : 'Lo sentimos, no se han encontrado vuelos';
 }
+// Como la página real del 2026-12-20: pinta los vuelos de la fecha elegida sin pedir el JSON.
+function pintar(iso){
+  const res=document.getElementById('res'); res.innerHTML='';
+  const vs=(VUELOS_DOM[iso]||[]);
+  if(!vs.length){res.textContent='Lo sentimos, no se han encontrado vuelos';return;}
+  for(const v of vs){const a=document.createElement('article');a.className='CvoCollapsibleDirectFlightRow mb-5';
+    a.innerHTML=`<span class="CvoCollapsibleDirectFlightRow-hour">${v[0]}</span><span class="CvoCollapsibleDirectFlightRow-hour">${v[1]}</span>`+
+      `<span class="CvoCollapsibleDirectFlightRow-flightCode">${v[2]}</span><span class="CvoCollapsibleDirectFlightRow-totalPrice">655.00</span>`;
+    res.appendChild(a);}
+}
+const VUELOS_DOM=__VUELOS_DOM__;
 document.querySelector('.CvoSearchLastMinute-submit').onclick=()=>{
   const c=document.getElementById('carrusel'); c.innerHTML='';
   for (const f of FECHAS) { const div=document.createElement('div');
@@ -78,6 +89,7 @@ document.querySelector('.CvoSearchLastMinute-submit').onclick=()=>{
     if (f.activa) div.onclick=()=>{document.querySelectorAll('.CvoFlightDateSelector-selectedDate').forEach(x=>x.classList.remove('CvoFlightDateSelector-selectedDate')); div.classList.add('CvoFlightDateSelector-selectedDate'); pedir(f.iso);};
     c.appendChild(div);}
   if (__JSON_INICIAL__) pedir(FECHAS.find(f=>f.elegida).iso);
+  else if (__PINTA_SIN_JSON__) pintar(FECHAS.find(f=>f.elegida).iso);
   else document.getElementById('res').textContent='Cargando';
 };
 </script></main></body></html>"""
@@ -104,7 +116,7 @@ def _vuelo(dia: date, sale: str, llega: str, n: str, s12: str, l12: str) -> dict
 class Sitio:
     """Imitación del Pase Anual. SJD→GDL: hoy nada, mañana dos vuelos."""
 
-    def __init__(self, json_inicial=True):
+    def __init__(self, json_inicial=True, pinta_sin_json=False):
         self.logins = 0
         self.consultas = []
         sitio = self
@@ -130,7 +142,9 @@ class Sitio:
                 if self.path.startswith("/y4/subscriptions/vplus/availability"):
                     if not self._sesion():
                         return self._enviar(302, "", extra={"Location": "/y4/subscriptions/vplus"})
-                    return self._enviar(200, BUSQUEDA.replace("__FECHAS__", _fechas()).replace("__JSON_INICIAL__", "true" if json_inicial else "false"))
+                    return self._enviar(200, BUSQUEDA.replace("__FECHAS__", _fechas()).replace("__JSON_INICIAL__", "true" if json_inicial else "false")
+                                         .replace("__PINTA_SIN_JSON__", "true" if pinta_sin_json else "false")
+                                         .replace("__VUELOS_DOM__", json.dumps({MANANA.isoformat(): [["5:01 pm", "7:33 pm", "Y41147"]]})))
                 self._enviar(200, PORTADA.format(vis="none", error=""))
 
             def do_POST(self):  # noqa: N802
@@ -258,3 +272,24 @@ _original = Volaris._esperar_disponibilidad
 
 def _espera_corta(self, accion):
     return _original(self, accion, segundos=3)
+
+
+@pytest.mark.skipif(not CHROME, reason="sin Chrome")
+def test_vuelos_pintados_sin_json(tmp_path, sin_pausas, monkeypatch):
+    # La página enseña el vuelo de la fecha elegida sin pedir /json/availability/: se lee de la tarjeta.
+    monkeypatch.setattr("vuelos.volaris.Volaris._esperar_disponibilidad",
+                        lambda self, accion, segundos=45: _espera_corta(self, accion))
+    sitio = Sitio(json_inicial=False, pinta_sin_json=True)
+    v = Volaris(_cfg(tmp_path, sitio.url))
+    try:
+        r = v.buscar("SJD", "GDL")
+        [x] = r[MANANA.isoformat()]
+        assert (x.sale, x.llega, x.numero, x.detalle) == ("17:01", "19:33", "Y4 1147", "pagas $655.00 MXN")
+    finally:
+        v.cerrar()
+
+
+def test_vuelos_de_tarjetas():
+    from vuelos.volaris import vuelos_de_tarjetas
+    [x] = vuelos_de_tarjetas([{"horas": ["5:01 pm", "7:33 pm"], "codigo": "Y41147", "precio": "655.00", "moneda": "MXN"}, {"horas": []}], "2026-12-20")
+    assert (x.fecha, x.sale, x.llega, x.numero) == ("2026-12-20", "17:01", "19:33", "Y4 1147")
