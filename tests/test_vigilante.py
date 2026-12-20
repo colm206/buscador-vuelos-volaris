@@ -294,3 +294,48 @@ def test_fallo_de_ruta_se_ve_en_el_resultado(armado):
     v.vuelta()
     assert "no pude revisar" in estado.busquedas[0].ultimo_resultado
     assert v.revisando == ""
+
+
+def test_avisa_cuando_un_vuelo_avisado_ya_no_esta(armado):
+    v, estado, buscador, canal = armado
+    v.atender(msg("SJD GDL"))
+    vuelo = Vuelo(MANANA, "17:01", "19:33", "Y4 1147")
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [], MANANA: [vuelo]}
+    v.vuelta()
+    canal.enviados.clear()
+
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [], MANANA: []}
+    v.vuelta()
+    assert canal.enviados == []  # una sola revisión sin él puede ser una mala lectura
+    v.vuelta()
+    assert len(canal.enviados) == 1
+    texto = canal.enviados[0][1]
+    assert "Ya no está disponible" in texto and "17:01" in texto and "Y4 1147" in texto
+    v.vuelta()
+    assert len(canal.enviados) == 1  # no se repite
+
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [], MANANA: [vuelo]}
+    v.vuelta()  # si vuelve, se avisa otra vez como disponible
+    assert len(canal.enviados) == 2 and "Hay vuelo disponible" in canal.enviados[1][1]
+
+
+def test_un_hueco_de_una_revision_no_avisa(armado):
+    v, estado, buscador, canal = armado
+    v.atender(msg("SJD GDL"))
+    vuelo = Vuelo(MANANA, "17:01", "19:33", "Y4 1147")
+    con, sin = {HOY: [], MANANA: [vuelo]}, {HOY: [], MANANA: []}
+    for r in (con, sin, con, sin, con):
+        buscador.respuestas[("SJD", "GDL")] = r
+        v.vuelta()
+    assert len(canal.enviados) == 1  # solo el primer aviso de disponible
+
+
+def test_no_avisa_ido_si_ya_despego(armado):
+    v, estado, buscador, canal = armado
+    v.atender(msg("SJD GDL"))
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [Vuelo(HOY, "07:00", "09:00", "Y4 1")], MANANA: []}
+    v.vuelta()
+    buscador.respuestas[("SJD", "GDL")] = {HOY: [], MANANA: []}
+    v.vuelta()
+    v.vuelta()
+    assert len(canal.enviados) == 1  # las 8:00 ya pasaron de las 7:00

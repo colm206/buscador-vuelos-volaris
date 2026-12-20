@@ -23,6 +23,9 @@ class Busqueda:
     ultimo_resultado: str | None = None
     # A quién llegan los avisos de esta ruta (series o nombres de Chasqui). Vacío: solo a `para`.
     avisar: list[str] = field(default_factory=list)
+    # «fecha|clave» de vuelos avisados que no salieron en las últimas revisiones, y cuántas
+    # seguidas: uno se da por ido tras varias, para no avisar por una lectura que falló.
+    faltan: dict[str, int] = field(default_factory=dict)
 
     def destinos(self) -> list[str]:
         return list(self.avisar) or [self.para]
