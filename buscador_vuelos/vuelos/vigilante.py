@@ -43,6 +43,8 @@ class Vigilante:
         # Las órdenes llegan por otros hilos (Chasqui, API local) mientras el principal busca: el
         # cerrojo protege el estado, pero no se toma durante la búsqueda en el navegador.
         self.cerrojo = threading.RLock()
+        # Lo que se está revisando en este momento, para que el panel lo enseñe.
+        self.revisando = ""
 
     # --- Revisar --------------------------------------------------------------------------------
 
@@ -61,6 +63,7 @@ class Vigilante:
                 return
         hubo_fallo = False
         for origen, destino in rutas:
+            self.revisando = f"{origen} → {destino} (desde las {self.reloj():%H:%M})"
             try:
                 por_fecha = self.buscador.buscar(origen, destino)
             except SesionCaida as e:
@@ -77,10 +80,13 @@ class Vigilante:
                 hubo_fallo = True
                 self.estado.ultimo_error = f"{origen}-{destino}: {e}"
                 log.exception("Falló la búsqueda %s-%s", origen, destino)
+                with self.cerrojo:
+                    self._no_revisada(origen, destino, str(e), ahora)
                 continue
             with self.cerrojo:
                 self.estado.sesion_ok = True
                 self._procesar(origen, destino, por_fecha, ahora)
+        self.revisando = ""
         with self.cerrojo:
             self._seguir_fallos(hubo_fallo)
             self._olvidar_viejos(ahora.date())
@@ -92,6 +98,7 @@ class Vigilante:
         for b in self.estado.busquedas:
             if (b.origen, b.destino) != (origen, destino):
                 continue
+            primera = not b.ultima_revision
             b.ultima_revision = ahora.isoformat(timespec="seconds")
             b.ultimo_resultado = resumen
             nuevos: list[Vuelo] = []
@@ -102,6 +109,24 @@ class Vigilante:
                         nuevos.append(v)
             if nuevos:
                 self._avisar_disponibles(b, nuevos, ahora.date())
+            elif primera:
+                self._confirmar_inicio(b, resumen)
+
+    def _no_revisada(self, origen: str, destino: str, motivo: str, ahora: datetime) -> None:
+        # Que el panel y «lista» digan que esa vuelta no se pudo, en vez de dejar el resultado viejo.
+        for b in self.estado.busquedas:
+            if (b.origen, b.destino) == (origen, destino):
+                b.ultimo_resultado = f"no pude revisar a las {ahora:%H:%M}: {motivo}"
+
+    def _confirmar_inicio(self, b: Busqueda, resumen: str) -> None:
+        # La primera revisión de una ruta nueva se confirma aunque no haya lugar, para saber que ya busca.
+        texto = (f"Ya estoy buscando {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)} (#{b.id}). "
+                 f"Primera revisión: {resumen}. Sigo cada media hora y te escribo en cuanto aparezca un lugar.")
+        for para in b.destinos():
+            try:
+                self.canal.enviar(para, texto)
+            except Exception:  # noqa: BLE001 — es solo una confirmación
+                log.exception("No pude confirmar a %s", para)
 
     def _avisar_disponibles(self, b: Busqueda, nuevos: list[Vuelo], hoy: date) -> None:
         lineas = [f"¡Hay lugar en el Pase Anual! {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}"]
