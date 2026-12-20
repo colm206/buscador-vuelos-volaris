@@ -40,6 +40,15 @@ def cargar_opciones_ha(archivo: str = "/data/options.json") -> None:
     os.environ.setdefault("HA_TOKEN", os.environ["SUPERVISOR_TOKEN"])
 
 
+def limpiar_clave(texto: str) -> str:
+    """La clave tal como se copia del panel de Chasqui puede traer de más («Clave de la API: …»,
+    comillas, punto final). Se queda la palabra más larga que parezca clave."""
+    import re
+
+    piezas = re.findall(r"[A-Za-z0-9_\-]{16,}", texto)
+    return max(piezas, key=len) if piezas else texto.strip()
+
+
 def _sin_guiones(x: str) -> str:
     return x.replace("-", "").replace(" ", "").upper()
 
@@ -97,7 +106,7 @@ class Config:
             navegador_visible=os.environ.get("NAVEGADOR_VISIBLE", "0") == "1",
             chrome_ruta=os.environ.get("CHROME_RUTA", "").strip(),
             chasqui_api=os.environ.get("CHASQUI_API", "").rstrip("/"),
-            chasqui_clave=_secreto("CHASQUI_CLAVE"),
+            chasqui_clave=limpiar_clave(_secreto("CHASQUI_CLAVE")),
             ha_url=os.environ.get("HA_URL", "").rstrip("/"),
             ha_token=_secreto("HA_TOKEN"),
             avisar_a=os.environ.get("AVISAR_A", "").strip(),
