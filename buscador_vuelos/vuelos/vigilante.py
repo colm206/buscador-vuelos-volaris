@@ -19,6 +19,8 @@ log = logging.getLogger("vuelos.vigilante")
 
 # Tras tantas vueltas seguidas sin poder entrar a Volaris se avisa una vez a quien vigila.
 FALLOS_PARA_AVISAR = 3
+# Revisiones seguidas sin un vuelo ya avisado para decir que ya no hay lugar en él.
+AUSENCIAS_PARA_AVISAR = 2
 
 
 def _dia(fecha: str, hoy: date) -> str:
@@ -107,10 +109,48 @@ class Vigilante:
                 for v in vuelos:
                     if v.clave not in ya:
                         nuevos.append(v)
+            idos = self._idos(b, por_fecha, ahora)
+            if idos:
+                self._avisar_idos(b, idos, ahora.date())
             if nuevos:
                 self._avisar_disponibles(b, nuevos, ahora.date())
             elif primera:
                 self._confirmar_inicio(b, resumen)
+
+    def _idos(self, b: Busqueda, por_fecha: dict[str, list[Vuelo]], ahora: datetime) -> list[tuple[str, str]]:
+        """(fecha, clave) de los vuelos ya avisados que dejaron de salir varias revisiones seguidas."""
+        idos: list[tuple[str, str]] = []
+        for fecha, vuelos in por_fecha.items():
+            presentes = {v.clave for v in vuelos}
+            for clave in list(b.avisados.get(fecha, [])):
+                llave = f"{fecha}|{clave}"
+                if clave in presentes:
+                    b.faltan.pop(llave, None)
+                    continue
+                b.faltan[llave] = b.faltan.get(llave, 0) + 1
+                if b.faltan[llave] < AUSENCIAS_PARA_AVISAR:
+                    continue
+                # Se olvida: si vuelve a aparecer, se avisa otra vez como nuevo.
+                b.avisados[fecha].remove(clave)
+                del b.faltan[llave]
+                sale = clave.rsplit("@", 1)[-1]
+                if fecha == ahora.date().isoformat() and sale <= f"{ahora:%H:%M}":
+                    continue  # ya despegó: que no salga no es noticia
+                idos.append((fecha, clave))
+        return idos
+
+    def _avisar_idos(self, b: Busqueda, idos: list[tuple[str, str]], hoy: date) -> None:
+        lineas = [f"Ya no hay lugar en el Pase Anual: {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}"]
+        for fecha, clave in sorted(idos, key=lambda x: (x[0], x[1].rsplit("@", 1)[-1])):
+            numero, sale = clave.rsplit("@", 1)
+            vuelo = f" ({numero})" if numero != "-" else ""
+            lineas.append(f"• {_dia(fecha, hoy).capitalize()}, el de las {sale}{vuelo}")
+        lineas.append("Sigo vigilando y te aviso si vuelve a aparecer o sale otro.")
+        for para in b.destinos():
+            try:
+                self.canal.enviar(para, "\n".join(lineas))
+            except Exception:  # noqa: BLE001 — es informativo; no se reintenta
+                log.exception("No pude avisar a %s", para)
 
     def _no_revisada(self, origen: str, destino: str, motivo: str, ahora: datetime) -> None:
         # Que el panel y «lista» digan que esa vuelta no se pudo, en vez de dejar el resultado viejo.
@@ -183,6 +223,7 @@ class Vigilante:
         # Lo avisado de días pasados ya no sirve; así el archivo no crece sin fin.
         for b in self.estado.busquedas:
             b.avisados = {f: c for f, c in b.avisados.items() if date.fromisoformat(f) >= hoy}
+            b.faltan = {k: n for k, n in b.faltan.items() if date.fromisoformat(k.split("|", 1)[0]) >= hoy}
 
     # --- Órdenes ---------------------------------------------------------------------------------
 

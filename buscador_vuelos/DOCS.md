@@ -25,7 +25,7 @@ Inicia el complemento y abre **Vuelos** en la barra lateral: ahí agregas o quit
 
 El chat necesita el servicio «Vuelos Pase Anual» (punto 5). Mientras no exista, todo esto se hace desde el panel **Vuelos**, que también deja marcar a quién avisar en cada ruta.
 
-Cada aviso trae botones para dejar de vigilar esa ruta o seguir buscando.
+Cada aviso trae botones para dejar de vigilar esa ruta o seguir buscando. Al empezar una ruta llega «Ya estoy buscando…» tras la primera revisión, y si un vuelo que te avisé deja de salir dos revisiones seguidas (unos 30 a 60 minutos) llega «Ya no hay lugar…».
 
 ## Si algo falla
 

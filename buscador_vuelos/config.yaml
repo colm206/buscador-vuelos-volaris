@@ -1,7 +1,7 @@
 # Complemento de Home Assistant: el buscador corre junto a Chasqui Casa y le habla por la red
 # interna de los complementos, sin abrir puertos.
 name: Buscador de vuelos Pase Anual
-version: "0.4.2"
+version: "0.4.3"
 slug: buscador_vuelos
 description: Vigila el Pase Anual de Volaris y avisa por Chasqui cuando aparece un vuelo.
 arch:
