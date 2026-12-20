@@ -310,13 +310,13 @@ def test_avisa_cuando_un_vuelo_avisado_ya_no_esta(armado):
     v.vuelta()
     assert len(canal.enviados) == 1
     texto = canal.enviados[0][1]
-    assert "Ya no hay lugar" in texto and "17:01" in texto and "Y4 1147" in texto
+    assert "Ya no está disponible" in texto and "17:01" in texto and "Y4 1147" in texto
     v.vuelta()
     assert len(canal.enviados) == 1  # no se repite
 
     buscador.respuestas[("SJD", "GDL")] = {HOY: [], MANANA: [vuelo]}
     v.vuelta()  # si vuelve, se avisa otra vez como disponible
-    assert len(canal.enviados) == 2 and "Hay lugar" in canal.enviados[1][1]
+    assert len(canal.enviados) == 2 and "Hay vuelo disponible" in canal.enviados[1][1]
 
 
 def test_un_hueco_de_una_revision_no_avisa(armado):
@@ -327,7 +327,7 @@ def test_un_hueco_de_una_revision_no_avisa(armado):
     for r in (con, sin, con, sin, con):
         buscador.respuestas[("SJD", "GDL")] = r
         v.vuelta()
-    assert len(canal.enviados) == 1  # solo el primer aviso de lugar
+    assert len(canal.enviados) == 1  # solo el primer aviso de disponible
 
 
 def test_no_avisa_ido_si_ya_despego(armado):

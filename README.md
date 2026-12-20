@@ -1,8 +1,8 @@
 # Buscador de vuelos del Pase Anual Volaris
 
-Vigila rutas en [paseanual.volaris.com](https://paseanual.volaris.com/) y avisa por **Chasqui** en cuanto aparece un lugar.
+Vigila rutas en [paseanual.volaris.com](https://paseanual.volaris.com/) y avisa por **Chasqui** en cuanto aparece un vuelo disponible.
 
-El Pase Anual solo deja ver los vuelos de hoy y de mañana (los internacionales, hasta 3 días antes), para el titular, en vuelo directo y de ida. Los lugares aparecen y desaparecen sin aviso. Este servicio entra con tu cuenta cada media hora, busca las rutas que le pediste y te escribe cuando sale algún horario. **Solo avisa: nunca reserva.**
+El Pase Anual solo deja ver los vuelos de hoy y de mañana (los internacionales, hasta 3 días antes), para el titular, en vuelo directo y de ida. Los vuelos disponibles los decide Volaris y aparecen y desaparecen sin aviso. Este servicio entra con tu cuenta cada media hora, busca las rutas que le pediste y te escribe cuando sale algún horario. **Solo avisa: nunca reserva.**
 
 ## Cómo se usa
 
@@ -19,7 +19,7 @@ Por Chasqui, en la conversación con el servicio «Vuelos Pase Anual»:
 Cuando aparece un vuelo llega un mensaje como este:
 
 ```
-¡Hay lugar en el Pase Anual! Los Cabos (SJD) → Guadalajara (GDL)
+¡Hay vuelo disponible en el Pase Anual! Los Cabos (SJD) → Guadalajara (GDL)
 
 Mañana 18/12:
 • 07:30 → 09:40  vuelo Y4 123

@@ -19,7 +19,7 @@ log = logging.getLogger("vuelos.vigilante")
 
 # Tras tantas vueltas seguidas sin poder entrar a Volaris se avisa una vez a quien vigila.
 FALLOS_PARA_AVISAR = 3
-# Revisiones seguidas sin un vuelo ya avisado para decir que ya no hay lugar en él.
+# Revisiones seguidas sin un vuelo ya avisado para decir que ya no está disponible.
 AUSENCIAS_PARA_AVISAR = 2
 
 
@@ -140,7 +140,7 @@ class Vigilante:
         return idos
 
     def _avisar_idos(self, b: Busqueda, idos: list[tuple[str, str]], hoy: date) -> None:
-        lineas = [f"Ya no hay lugar en el Pase Anual: {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}"]
+        lineas = [f"Ya no está disponible en el Pase Anual: {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}"]
         for fecha, clave in sorted(idos, key=lambda x: (x[0], x[1].rsplit("@", 1)[-1])):
             numero, sale = clave.rsplit("@", 1)
             vuelo = f" ({numero})" if numero != "-" else ""
@@ -159,9 +159,9 @@ class Vigilante:
                 b.ultimo_resultado = f"no pude revisar a las {ahora:%H:%M}: {motivo}"
 
     def _confirmar_inicio(self, b: Busqueda, resumen: str) -> None:
-        # La primera revisión de una ruta nueva se confirma aunque no haya lugar, para saber que ya busca.
+        # La primera revisión de una ruta nueva se confirma aunque no haya vuelos disponibles, para saber que ya busca.
         texto = (f"Ya estoy buscando {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)} (#{b.id}). "
-                 f"Primera revisión: {resumen}. Sigo cada media hora y te escribo en cuanto aparezca un lugar.")
+                 f"Primera revisión: {resumen}. Sigo cada media hora y te escribo en cuanto aparezca un vuelo disponible.")
         for para in b.destinos():
             try:
                 self.canal.enviar(para, texto)
@@ -169,7 +169,7 @@ class Vigilante:
                 log.exception("No pude confirmar a %s", para)
 
     def _avisar_disponibles(self, b: Busqueda, nuevos: list[Vuelo], hoy: date) -> None:
-        lineas = [f"¡Hay lugar en el Pase Anual! {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}"]
+        lineas = [f"¡Hay vuelo disponible en el Pase Anual! {aeropuertos.nombre(b.origen)} → {aeropuertos.nombre(b.destino)}"]
         for fecha in sorted({v.fecha for v in nuevos}):
             lineas.append(f"\n{_dia(fecha, hoy).capitalize()}:")
             lineas += [f"• {v.linea()}" for v in sorted(nuevos, key=lambda x: x.sale) if v.fecha == fecha]
@@ -259,7 +259,7 @@ class Vigilante:
                         f"Último resultado: {b.ultimo_resultado or 'aún sin revisar'}.")
             self.pedir_vuelta()
             return (f"Listo, vigilo {ruta} (#{b.id}) y aviso a {quienes}. Reviso ahora mismo y luego cada media hora; "
-                    "escribo en cuanto aparezca un lugar.")
+                    "escribo en cuanto aparezca un vuelo disponible.")
         if c.tipo == "listar":
             return self._lista(para)
         if c.tipo == "quitar":
